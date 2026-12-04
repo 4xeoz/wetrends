@@ -33,8 +33,9 @@ const retryableStates = new Set<HomepageAvatarState>([
 ]);
 
 export default function HeroAvatarPreview() {
-  const guide = useHomepageAvatar();
   const { heroSlot, surface, clipboardViewport } = useHomepageAvatarPlacement();
+  const composer = useRef<HTMLFormElement>(null);
+  const guide = useHomepageAvatar(composer, surface);
   const voiceAction = useRef<HTMLButtonElement>(null);
   const clipboardAction = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
@@ -55,7 +56,8 @@ export default function HeroAvatarPreview() {
 
   return (
     <div className={styles.guideSlot}>
-      {guide.clipboardDeferred && guide.noticeSlot && createPortal('New resources in Clipboard', guide.noticeSlot)}
+      {guide.clipboardDeferred && guide.noticeTarget === 'enquiry' && guide.noticeSlot &&
+        createPortal('New resources in Clipboard', guide.noticeSlot)}
       <div ref={heroSlot} className={styles.guideReveal}>
         <section
           ref={surface}
@@ -78,6 +80,9 @@ export default function HeroAvatarPreview() {
               </p>
               {ready && (
                 <>
+                  <p className={styles.guideResourceNotice} aria-live="polite">
+                    {guide.clipboardDeferred && guide.noticeTarget === 'composer' && 'New resources in Clipboard'}
+                  </p>
                   <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
                     <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
                     <div className={styles.guideCaptionText}>
@@ -85,6 +90,7 @@ export default function HeroAvatarPreview() {
                     </div>
                   </section>
                   <form
+                    ref={composer}
                     className={styles.guideComposer}
                     onSubmit={(event) => {
                       event.preventDefault();

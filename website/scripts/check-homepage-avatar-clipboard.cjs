@@ -354,18 +354,7 @@ async function checkMobileKeyboard(browser) {
   try {
     await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(installClipboardSubstitute);
-    await page.addInitScript(() => {
-      // Headless Chromium doesn't show the OS keyboard. Emit its visual viewport signal.
-      const viewport = window.visualViewport;
-      const readHeight = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get;
-      let keyboardInset = 0;
-      Object.defineProperty(viewport, 'height', { get: () => readHeight.call(viewport) - keyboardInset });
-      Object.defineProperty(viewport, 'offsetTop', { get: () => keyboardInset });
-      window.setEnquiryKeyboard = (open) => {
-        keyboardInset = open ? 300 : 0;
-        viewport.dispatchEvent(new Event('resize'));
-      };
-    });
+    await page.addInitScript(installVisualKeyboard);
     const starts = [];
     page.on('request', (request) => {
       if (request.url() === `${origin}/api/homepage-avatar/session/` && request.method() === 'POST') starts.push(request);
@@ -386,7 +375,7 @@ async function checkMobileKeyboard(browser) {
     await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'contact');
     await name.fill('Taylor');
     const show = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
-    const keyboard = (open) => page.evaluate((shown) => window.setEnquiryKeyboard(shown), open);
+    const keyboard = (open) => page.evaluate((inset) => window.setTestKeyboard(inset, inset), open ? 300 : 0);
     await keyboard(true);
     const beforeResources = await name.boundingBox();
     const ask = (correlationId, query, candidateResourceIds = ['case:nopeca']) => page.evaluate((call) =>
@@ -480,6 +469,137 @@ async function checkMobileKeyboard(browser) {
   }
 }
 
+function installVisualKeyboard() {
+  // Headless Chromium doesn't show the OS keyboard. Emit its visual viewport signal.
+  const viewport = window.visualViewport;
+  const readHeight = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get;
+  let inset = 0;
+  let top = 0;
+  Object.defineProperty(viewport, 'height', { get: () => readHeight.call(viewport) - inset });
+  Object.defineProperty(viewport, 'offsetTop', { get: () => top });
+  window.setTestKeyboard = (nextInset, offsetTop = 0) => {
+    inset = nextInset;
+    top = offsetTop;
+    viewport.dispatchEvent(new Event('resize'));
+    viewport.dispatchEvent(new Event('scroll'));
+  };
+}
+
+async function checkMobileComposerKeyboard(browser) {
+  for (const placement of ['hero', 'corner', 'contact']) {
+    await checkComposerAtPlacement(browser, placement);
+  }
+  console.log('PASS the mobile composer keyboard preserves controls, draft and focus in Hero, corner and contact, and opens only current cards when there is room');
+}
+
+async function checkComposerAtPlacement(browser, placement) {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  try {
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(installClipboardSubstitute);
+    await page.addInitScript(installVisualKeyboard);
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+    const composer = guide.getByRole('textbox', { name: 'Type a question' });
+    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const notice = guide.getByText('New resources in Clipboard', { exact: true });
+    const show = guide.getByRole('button', { name: 'Show Clipboard' });
+    const close = guide.getByRole('button', { name: 'Close voice guide' });
+    const send = guide.getByRole('button', { name: 'Send', exact: true });
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+    if (placement === 'corner') await scrollToServices(page);
+    if (placement === 'contact') {
+      await page.locator('#homepage-avatar-contact-slot').evaluate((slot) => {
+        window.scrollBy({ top: slot.getBoundingClientRect().top - 125, behavior: 'instant' });
+      });
+    }
+    await guide.locator('video').waitFor();
+    const player = await guide.locator('video').elementHandle();
+    await composer.fill('My unfinished question');
+    assert.equal(await guide.getAttribute('data-avatar-placement'), placement);
+    const openKeyboard = () => composer.evaluate(async (field, position) => {
+      const inset = 300;
+      if (position !== 'corner') {
+        // Reproduce the browser scrolling an inline focused field clear of the bottom edge.
+        const delta = field.getBoundingClientRect().bottom - (innerHeight - 70);
+        if (delta > 0) window.scrollBy({ top: delta, behavior: 'instant' });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
+      const { bottom } = field.getBoundingClientRect();
+      const offsetTop = position === 'corner' ? 0 : Math.min(inset, Math.max(0, bottom + 12 - (innerHeight - inset)));
+      window.setTestKeyboard(inset, offsetTop);
+    }, placement);
+    const closeKeyboard = () => page.evaluate(() => window.setTestKeyboard(0));
+    const ask = (correlationId, query, candidateResourceIds) => page.evaluate((call) =>
+      window.clipboardJourney.ask(call), { correlationId, query, candidateResourceIds });
+    const askForEducation = (turn) => ask(turn,
+      'Could you show me an education website case study for an education team?', ['case:nopeca']);
+    const askForBrand = (turn) => ask(turn,
+      'Can you explain your brand identity and logo design services?', ['service:brand-identity']);
+
+    await openKeyboard();
+    assert.match(await askForEducation('first-card-with-composer-keyboard'), /Nopeca/);
+    await notice.waitFor({ timeout: 3_000 });
+    assert.equal(await clipboard.count(), 0, `Clipboard waits for available space in ${placement}`);
+    assert.equal(await show.count(), 0);
+    for (const control of [composer, send, close, notice]) {
+      const bounds = await control.evaluate((element) => {
+        const { x, y, width, height, bottom } = element.getBoundingClientRect();
+        const { offsetTop, height: viewportHeight } = window.visualViewport;
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return { y, bottom, top: offsetTop, limit: offsetTop + viewportHeight, hit: element.contains(hit) };
+      });
+      assert.ok(bounds.y >= bounds.top && bounds.bottom <= bounds.limit && bounds.hit,
+        `${control} stays reachable while editing in ${placement}: ${JSON.stringify(bounds)}`);
+    }
+    await closeKeyboard();
+    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    await notice.waitFor({ state: 'hidden' });
+    assert.equal(await composer.inputValue(), 'My unfinished question');
+    assert.equal(await composer.evaluate((field) => document.activeElement === field), true);
+    assert.equal(await guide.locator('video').evaluate((video, original) => video === original, player), true);
+
+    if (placement === 'corner') {
+      await openKeyboard();
+      assert.match(await askForBrand('pending-card-at-corner'), /Brand Identity/i);
+      await notice.waitFor();
+      assert.match(await ask('unsupported-follow-up',
+        'What about an example of a university admissions website?', ['case:nopeca']),
+        /No approved information/);
+      await notice.waitFor({ state: 'hidden' });
+      await closeKeyboard();
+      assert.equal(await clipboard.count(), 0, 'An older card cannot open after a newer empty turn');
+
+      // A shorter keyboard leaves room above the compact guide for the Clipboard.
+      await page.evaluate(() => window.setTestKeyboard(140));
+      assert.match(await askForBrand('room-for-clipboard'), /Brand Identity/i);
+      const card = clipboard.getByRole('link', { name: /Brand Identity/ });
+      await card.waitFor({ timeout: 3_000 });
+      const cardVisibility = await card.evaluate(async (link) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const bounds = link.getBoundingClientRect();
+        const { offsetTop, height } = window.visualViewport;
+        const x = bounds.left + bounds.width / 2;
+        const y = Math.min(offsetTop + height - 1, bounds.top + 22);
+        const hit = document.elementFromPoint(x, y);
+        return {
+          visible: y >= offsetTop && link.contains(hit), x, y, hit: hit?.className,
+          link: bounds.toJSON(), panel: link.closest('section').getBoundingClientRect().toJSON(),
+        };
+      });
+      assert.equal(cardVisibility.visible, true, `The card stays reachable when the viewport has room: ${JSON.stringify(cardVisibility)}`);
+      assert.equal(await notice.count(), 0);
+      assert.equal(await composer.evaluate((field) => document.activeElement === field), true);
+      await closeKeyboard();
+    }
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
@@ -498,10 +618,15 @@ async function main() {
       await checkDockWithOpenClipboard(browser);
       return;
     }
+    if (process.argv.includes('--composer-keyboard')) {
+      await checkMobileComposerKeyboard(browser);
+      return;
+    }
     await checkHeroClipboardExpansion(browser);
     await checkDockWithOpenClipboard(browser);
     await checkTypedQuestionResources(browser);
     await checkMobileKeyboard(browser);
+    await checkMobileComposerKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;
     let resourceRequests = 0;

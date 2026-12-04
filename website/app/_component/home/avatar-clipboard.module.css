@@ -42,14 +42,27 @@
 
 [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .viewport {
   position: absolute;
+  display: flex;
+  flex-direction: column;
   inset-inline: 0;
   bottom: calc(100% + 12px);
-  max-height: min(18rem, calc(100dvh - 100% - var(--avatar-bottom, 16px) - 24px));
+  max-height: min(18rem, calc(100dvh - var(--avatar-keyboard-inset, 0px) - 100% - var(--avatar-bottom, 16px) - 24px));
+  transition-property: none;
+}
+
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .controls { flex: none; }
+
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .region {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
+  margin: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
-
-[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel { margin: 0; }
 
 @media (min-width: 1024px) {
   [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .viewport {

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useHomepageEnquiryKeyboard } from './use-homepage-enquiry-keyboard';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useHomepageKeyboard } from './use-homepage-enquiry-keyboard';
 import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
@@ -220,7 +220,10 @@ async function readAvailability(signal: AbortSignal, attemptId?: string): Promis
   return response.json();
 }
 
-export function useHomepageAvatar() {
+export function useHomepageAvatar(
+  composer: RefObject<HTMLFormElement | null>,
+  surface: RefObject<HTMLElement | null>,
+) {
   const [availability, setAvailability] = useState<VoiceAvailability>('checking');
   const [preview, setPreview] = useState<AvatarPreview>();
   const available = typeof availability === 'number';
@@ -241,7 +244,7 @@ export function useHomepageAvatar() {
       };
     });
   }, []);
-  const { keyboardOpen, noticeSlot } = useHomepageEnquiryKeyboard(openDeferredClipboard);
+  const { noticeSlot, noticeTarget, shouldDeferClipboard } = useHomepageKeyboard(openDeferredClipboard, composer, surface);
 
   const finish = useCallback((result?: HomepageAvatarState) => {
     const attempt = active.current;
@@ -586,7 +589,7 @@ export function useHomepageAvatar() {
               result.correlationId === call.correlationId && typeof result.facts === 'string') {
               const { cards } = result;
               const turnId = call.correlationId;
-              const defer = keyboardOpen.current;
+              const defer = shouldDeferClipboard();
               setClipboard(({ result: previous, dismissal }) => {
                 if (!cards.length) return { result: null, dismissal };
                 const currentResult = { cards, turnId, deferred: false };
@@ -659,6 +662,7 @@ export function useHomepageAvatar() {
     clipboardOpen: clipboard.result !== null && !clipboard.result.deferred && clipboard.dismissal === null,
     clipboardDeferred: clipboard.result?.deferred ?? false,
     noticeSlot,
+    noticeTarget,
     toggleClipboard,
     videoSlot,
     start,
