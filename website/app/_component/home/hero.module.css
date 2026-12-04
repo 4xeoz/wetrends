@@ -1,0 +1,190 @@
+.hero {
+  --intro-hold: 1750ms;
+  --copy-duration: 1200ms;
+  --preview-delay: calc(var(--intro-hold) + 650ms);
+  --copy-easing: cubic-bezier(.35, 0, .15, 1);
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: max(600px, 100svh);
+  flex-direction: column;
+  overflow: clip;
+  padding-top: 72px;
+  color: white;
+  background: #85172e;
+}
+
+.layout {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  align-content: center;
+  align-items: center;
+  grid-template-areas: "copy" "analytics" "guide";
+  width: min(100%, 1472px);
+  margin-inline: auto;
+  padding: 26px clamp(18px, 4.25vw, 65px);
+}
+
+.copy { grid-area: copy; min-width: 0; text-align: center; }
+.titleLine { display: block; }
+.description { max-width: 42rem; margin-inline: auto; }
+.action { width: fit-content; margin-inline: auto; }
+
+.analyticsSlot { grid-area: analytics; }
+.analyticsSlot:not(:empty) { margin-top: 24px; }
+
+.guideSlot {
+  grid-area: guide;
+  width: min(100%, 38rem);
+  margin-inline: auto;
+}
+
+.guideReveal {
+  animation: reveal-preview 1000ms var(--preview-delay) ease both;
+}
+
+.guideSlot:focus-within, .guideReveal:focus-within { animation: none; }
+
+.preview {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #ffffff36;
+  border-radius: 24px;
+  background: #28121cf5;
+  box-shadow: 0 24px 58px #33091c50;
+}
+
+.previewTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 2px 4px 12px;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.previewTitle svg { color: #ffd0dd; }
+
+.portrait {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+  border-radius: 15px;
+  background: #451629;
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.previewStatus {
+  margin: 11px 3px 0;
+  color: #f1d9e1;
+  font-size: .875rem;
+}
+
+.guideLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 2px 3px 0;
+}
+
+.guideLinks a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: #ffe5ed;
+  font-size: .875rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.guideLinks a:hover { color: white; }
+
+.hero a:focus-visible {
+  outline: 2px solid #ffbfd2;
+  outline-offset: 4px;
+}
+
+@keyframes reveal-preview {
+  0% { opacity: 0; visibility: hidden; transform: translateY(12px); }
+  1% { visibility: visible; }
+  100% { opacity: 1; visibility: visible; transform: translateY(0); }
+}
+
+@media (max-width: 1023px) {
+  .guideSlot {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    padding-top: 24px;
+    animation: expand-guide 1000ms var(--preview-delay) ease both;
+  }
+
+  .guideReveal { overflow: clip; }
+
+  @keyframes expand-guide {
+    from { grid-template-rows: minmax(0, 0fr); padding-top: 0; }
+    to { grid-template-rows: minmax(0, 1fr); padding-top: 24px; }
+  }
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    --column-gap: clamp(20px, 4vw, 64px);
+    --copy-width: calc((100cqw - var(--column-gap)) / 2.05 * 1.05);
+
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-areas: "copy guide" "analytics analytics";
+    column-gap: var(--column-gap);
+    container-type: inline-size;
+  }
+
+  .copy { text-align: start; }
+
+  .copy h1 {
+    font-size: clamp(2.25rem, min(4.35vw, calc(var(--copy-width) / 10)), 4.65rem);
+    animation: resize-heading var(--copy-duration) var(--intro-hold) var(--copy-easing) both;
+  }
+
+  .titleLine {
+    width: max-content;
+    white-space: nowrap;
+  }
+
+  .titleLine, .description, .action {
+    margin-inline: 0;
+    animation: move-copy var(--copy-duration) var(--intro-hold) var(--copy-easing) both;
+  }
+
+  .description {
+    width: min(35rem, var(--copy-width));
+    font-size: 1.0625rem;
+    animation-name: move-copy, wrap-description;
+  }
+
+  .guideSlot { width: 100%; }
+
+  @keyframes move-copy {
+    from { transform: translateX(calc(50cqw - 50%)); }
+    to { transform: translateX(0); }
+  }
+
+  @keyframes resize-heading {
+    from { font-size: clamp(3.75rem, 6.45vw, 6rem); }
+  }
+
+  @keyframes wrap-description {
+    from { width: min(42rem, 100cqw); text-align: center; }
+    to { text-align: start; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero .copy h1, .hero .titleLine, .hero .description, .hero .action,
+  .guideSlot, .guideReveal {
+    animation: none;
+  }
+}

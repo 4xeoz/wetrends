@@ -197,6 +197,12 @@ Single-open accordion, chevron rotates 180Â° when expanded, height animates `0 â
 
 Both listing pages (`/services`, `/case-studies`) use the same shape: a bordered white card (`border-gray-200`, `rounded-2xl`), a small pink uppercase eyebrow, a bold title, a metric or description, and an arrow-out link treatment (`ArrowUpRight`, translates on hover). Service cards on `/services` additionally carry a looping muted `<video>` background revealed on hover.
 
+### 5.9 Homepage AI guide preview
+
+The homepage retains its initial centred headline, description and enquiry CTA. On desktop, the copy moves to the left after 1.75 seconds and settles over 1.2 seconds. The guide starts to fade 650 milliseconds into that move. At widths below 1024px, the guide stacks under the copy. Reduced-motion mode displays the settled layout immediately.
+
+The preview displays a fictional portrait originally generated for the WeTrends prototype with OpenAI ImageGen. The local WebP is carried over from `d27e1f0:website/public/images/prototype/avatar-guide.webp`. It represents the static preview while voice is unavailable. The guide links to Services, Case studies and the existing enquiry section. The homepage places the optional analytics notice in the layout so its controls can coexist with the guide links.
+
 ---
 
 ## 6. Signature "Wow" Effects
