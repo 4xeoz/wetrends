@@ -456,12 +456,20 @@ async function liveDockPreservesForm(browser) {
   assert.equal(await page.evaluate(() => window.avatarScroll.microphoneTracks.length), 1);
   assert.equal(requests.start.length, 1);
   const session = await (await requests.start[0].response()).json();
-  await guide.getByRole('button', { name: 'Close voice guide' }).click();
+  await firstStep.evaluate((step) => {
+    window.scrollBy({ top: step.parentElement.getBoundingClientRect().top - innerHeight * 0.64, behavior: 'instant' });
+  });
+  await settleScroll(page);
+  await expectDocked(guide, firstStep);
+  const [response] = await Promise.all([
+    page.waitForResponse((result) => result.url() === origin + sessionPath && result.request().method() === 'DELETE', { timeout: 5_000 }),
+    guide.getByRole('button', { name: 'Close voice guide' }).click(),
+  ]);
   await guide.getByRole('status').getByText('Voice conversation ended.').waitFor();
+  assert.equal(response.status(), 202);
   assert.deepEqual(requests.close.map((request) => request.postDataJSON()), [
     { attemptId: session.attemptId, sessionId: session.attemptId },
   ]);
-  assert.equal((await requests.close[0].response()).status(), 202);
   await page.close();
   console.log('PASS mobile connection and live playback dock through one session while the enquiry keeps its step, input and focus');
 }

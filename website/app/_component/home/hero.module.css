@@ -51,7 +51,7 @@
   margin-bottom: 16px;
 }
 
-.guideSlot:focus-within { animation: none; }
+.guideSlot:focus-within, .guideSlot:has([data-avatar-travelled]) { animation: none; }
 
 .preview {
   position: relative;
