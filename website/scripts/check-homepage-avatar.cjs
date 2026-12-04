@@ -64,7 +64,7 @@ async function main() {
       }
       const response = await page.request.post(`${origin}/api/homepage-avatar/session/`, { headers: { Origin: origin } });
       assert.equal(response.status(), 503);
-      assert.equal(await guide.getByRole('button', { name: 'Start voice guide' }).count(), 0);
+      assert.equal(await guide.getByRole('button', { name: 'Talk To Your Guide' }).count(), 0);
       assert.equal(providerRequests, 0);
       console.log('PASS default homepage fallback and disabled token endpoint');
       return;
@@ -124,22 +124,22 @@ async function main() {
     });
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    await guide.getByText('Anam processes your microphone audio').waitFor({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Decline', exact: true }).click();
-    const privacyLink = guide.getByRole('link', { name: 'Privacy notice' });
+    const privacyLink = page.getByRole('complementary', { name: 'Analytics preference' })
+      .getByRole('link', { name: 'Privacy & cookies' });
     assert.equal(await privacyLink.getAttribute('href'), '/privacy/');
     await privacyLink.click();
     await page.waitForURL(`${origin}/privacy/`);
     const voiceNotice = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Homepage AI voice guide' }) });
-    await voiceNotice.getByText(/choose Start voice guide and grant microphone access/).waitFor({ timeout: 5_000 });
+    await voiceNotice.getByText(/choose Talk To Your Guide and grant microphone access/).waitFor({ timeout: 5_000 });
     await voiceNotice.getByText(/WeTrends does not store conversation audio or dialogue/).waitFor();
     await voiceNotice.getByText(/Anam may retain other session reports/).waitFor();
     await page.goto(origin);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
     assert.equal(await page.evaluate(() => window.avatarJourney.microphoneRequests), 0);
     assert.equal(tokenRequests, 0);
     assert.equal(crossOrigin.status(), 403);
 
-    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     await start.focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');

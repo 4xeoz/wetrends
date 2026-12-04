@@ -28,8 +28,7 @@ async function openHomepage(browser, options) {
       const description = headline?.parentElement.querySelector('p');
       const action = [...(headline?.parentElement.querySelectorAll('a') ?? [])]
         .find((link) => link.textContent.trim() === 'Start Your Project');
-      const guideTitle = document.getElementById('homepage-ai-guide-title');
-      const guide = guideTitle?.closest('section');
+      const guide = document.querySelector('section[aria-label="WeTrends AI guide"]');
       if (headline?.children.length && description && action && guide) {
         const first = intro.frames[0]?.time ?? now;
         const title = [...headline.children].map((line) => box(text(line).getBoundingClientRect()));

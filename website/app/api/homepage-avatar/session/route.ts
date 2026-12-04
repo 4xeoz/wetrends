@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { avatarConnectionTimeoutMs, SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
 import { closeAvatarAttempt, currentAvatarConfig, getAvatarAttempt, reserveAvatarAttempt, setAvatarAttemptCookie } from '@/lib/homepage-avatar/server-attempts';
 import { acceptsAvatarRequest, avatarResponse, getAvatarConfig, getAvatarProviderConfig } from '@/lib/homepage-avatar/server-config';
-import { mintAvatarToken } from '@/lib/homepage-avatar/server-provider';
+import { mintAvatarToken, readAvatarPreview } from '@/lib/homepage-avatar/server-provider';
 import { reconcileAvatarClose } from '@/lib/homepage-avatar/server-close';
 
 export const runtime = 'nodejs';
@@ -14,17 +14,21 @@ const endRequest = z.object({
   sessionId: z.string().regex(UUID_PATTERN).optional(),
 }).strict();
 
-export function GET(request: NextRequest) {
+export async function GET(request: NextRequest) {
   const provider = getAvatarProviderConfig();
   if (!provider || !acceptsAvatarRequest(request, provider)) return avatarResponse({ available: false });
   const config = getAvatarConfig(provider);
   const attemptId = new URL(request.url).searchParams.get('attemptId');
   const attempt = attemptId && UUID_PATTERN.test(attemptId) ? getAvatarAttempt(request, attemptId, provider) : null;
   const current = attempt && currentAvatarConfig(attempt, provider, config);
+  const preview = config && attemptId === null
+    ? await readAvatarPreview(provider, AbortSignal.any([request.signal, AbortSignal.timeout(2000)]))
+    : undefined;
   return avatarResponse({
     available: Boolean(config),
     ...(config && { connectionTimeoutMs: avatarConnectionTimeoutMs(process.env.HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS) }),
     ...(attemptId && { attemptStatus: current ? 'current' : attempt?.corpusChanged ? 'changed' : 'unavailable' }),
+    ...(preview && { preview }),
   });
 }
 

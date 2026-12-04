@@ -7,11 +7,12 @@ import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '
 import {
   AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
   STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
-  type AvatarSession, type ClipboardResourceCard, type ResourceResolution,
+  type AvatarPreview, type AvatarSession, type ClipboardResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
 
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
-  'capacity' | 'timeout' | 'unavailable' | 'cancelled' | 'ended' | 'disconnected' | 'idle' | 'corpus-changed';
+  'capacity' | 'timeout' | 'unavailable' | 'connection-failed' | 'cancelled' | 'ended' | 'disconnected' |
+  'idle' | 'corpus-changed';
 
 const CORPUS_CHECK_INTERVAL_MS = 1_000;
 const CORPUS_CHECK_TIMEOUT_MS = 3_000;
@@ -27,6 +28,7 @@ type Availability = {
   available: boolean;
   connectionTimeoutMs?: number;
   attemptStatus?: 'current' | 'changed' | 'unavailable';
+  preview?: AvatarPreview;
 };
 
 // A numeric result gives the connection timeout for an available voice guide.
@@ -144,6 +146,7 @@ async function readAvailability(signal: AbortSignal, attemptId?: string): Promis
 
 export function useHomepageAvatar() {
   const [availability, setAvailability] = useState<VoiceAvailability>('checking');
+  const [preview, setPreview] = useState<AvatarPreview>();
   const available = typeof availability === 'number';
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
@@ -198,7 +201,10 @@ export function useHomepageAvatar() {
     const request = new AbortController();
     void readAvailability(request.signal)
       .then((result) => {
-        if (!request.signal.aborted) setAvailability(toVoiceAvailability(result));
+        if (!request.signal.aborted) {
+          setAvailability(toVoiceAvailability(result));
+          setPreview(result.preview);
+        }
       })
       .catch(() => {
         if (!request.signal.aborted) setAvailability('unavailable');
@@ -224,6 +230,7 @@ export function useHomepageAvatar() {
         if (request.signal.aborted) return;
         if (result.available) {
           setAvailability(toVoiceAvailability(result));
+          setPreview(result.preview);
           return;
         }
       } catch {
@@ -365,7 +372,7 @@ export function useHomepageAvatar() {
           setState('ready');
         },
         onClosed() {
-          if (isCurrent()) finish(attempt.ready ? 'disconnected' : 'unavailable');
+          if (isCurrent()) finish(attempt.ready ? 'disconnected' : 'connection-failed');
         },
         onAudioBlocked() {
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
@@ -472,7 +479,7 @@ export function useHomepageAvatar() {
       if (!isCurrent()) return;
       if (error instanceof AvatarCapacityError) finish('capacity');
       else if (!attempt.microphone && error instanceof DOMException && error.name === 'NotAllowedError') finish('denied');
-      else finish('unavailable');
+      else finish(attempt.attemptId ? 'connection-failed' : 'unavailable');
     }
   }
 
@@ -489,6 +496,7 @@ export function useHomepageAvatar() {
 
   return {
     availability: available ? 'available' : availability,
+    preview,
     state,
     canResumeAudio,
     caption,

@@ -38,9 +38,8 @@ async function openHomepage(browser, options, resolveAvailability) {
   assert.equal((await page.goto(origin)).status(), 200);
   const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
   const status = guide.getByRole('status');
-  const start = guide.getByRole('button', { name: 'Start voice guide' });
-  const disclosure = guide.getByText('Anam processes your microphone audio', { exact: false });
-  return { page, guide, status, start, disclosure, requests, releaseAvailability };
+  const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
+  return { page, guide, status, start, requests, releaseAvailability };
 }
 
 async function assertLinks(guide) {
@@ -83,7 +82,7 @@ async function assertNoVoiceStart(page, requests) {
 
 async function delayedSuccess(browser) {
   const {
-    page, guide, status, start, disclosure, requests, releaseAvailability,
+    page, guide, status, start, requests, releaseAvailability,
   } = await openHomepage(browser, { viewport: heroViewport, reducedMotion: 'no-preference' }, async (route) => {
     const response = await route.fetch();
     assert.equal(response.status(), 200);
@@ -99,18 +98,15 @@ async function delayedSuccess(browser) {
     await guide.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
     assert.equal(await status.innerText(), checkingMessage);
     assert.equal(await start.count(), 0);
-    assert.equal(await disclosure.isVisible(), false);
     await assertLinks(guide);
     await assertNoVoiceStart(page, requests);
-    const before = await snapshot(page, guide);
 
     releaseAvailability();
     await start.waitFor({ state: 'visible' });
-    assert.equal(await disclosure.isVisible(), true);
-    assert.equal(await status.innerText(), 'Start a voice conversation in English.');
-    const maxDelta = assertStable(before, await snapshot(page, guide));
+    assert.equal(await guide.getByRole('link').count(), 0);
+    assert.equal(await status.innerText(), '');
     await assertNoVoiceStart(page, requests);
-    console.log(`PASS delayed success keeps the Hero guide and nearby content stable (max ${maxDelta}px)`);
+    console.log('PASS delayed success replaces the checking state with the single standby action');
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     releaseAvailability();
@@ -120,7 +116,7 @@ async function delayedSuccess(browser) {
 
 async function unavailable(browser, { placement, resolveAvailability, outcome }) {
   const {
-    page, guide, status, start, disclosure, requests, releaseAvailability,
+    page, guide, status, start, requests, releaseAvailability,
   } = await openHomepage(browser, {
     viewport: placement === 'corner' ? { width: 320, height: 844 } : heroViewport,
     reducedMotion: 'reduce',
@@ -165,7 +161,6 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
     releaseAvailability();
     await status.getByText(unavailableMessage, { exact: true }).waitFor();
     assert.equal(await start.count(), 0);
-    assert.equal(await disclosure.isVisible(), false);
     const maxDelta = assertStable(before, await snapshot(page, guide));
     await assertLinks(guide);
     await assertNoVoiceStart(page, requests);

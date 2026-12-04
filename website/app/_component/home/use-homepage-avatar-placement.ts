@@ -51,7 +51,9 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
       const progress = Math.min(1, Math.max(0, distance / (viewportHeight * 0.6)));
       const travel = reducedMotion.matches ? Number(progress >= 0.5) : progress;
       const dockStart = viewportHeight * 0.9;
-      const dockEnd = Math.min(viewportHeight * 0.6, viewportHeight - cornerInset - contactShellHeight);
+      // Complete the compact standby dock before its shorter shell exposes the form steps.
+      const dockTop = viewportHeight * (panel.dataset.avatarActive === 'true' ? 0.6 : 0.8);
+      const dockEnd = Math.min(dockTop, viewportHeight - cornerInset - contactShellHeight);
       const dockProgress = contact ? Math.min(1, Math.max(0, (dockStart - contact.top) / (dockStart - dockEnd))) : 0;
       const dockTravel = reducedMotion.matches ? Number(dockProgress >= 0.5) : dockProgress;
 

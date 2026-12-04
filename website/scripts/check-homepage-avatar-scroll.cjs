@@ -161,10 +161,9 @@ async function openHomepage(browser, options, hash = '') {
   assert.notEqual(await notice.evaluate((element) => getComputedStyle(element).position), 'fixed');
 
   const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-  const start = guide.getByRole('button', { name: 'Start voice guide' });
-  const disclosure = guide.getByText('Anam processes your microphone audio', { exact: false });
-  await disclosure.waitFor({ timeout: 20_000 });
-  return { page, notice, guide, start, disclosure, requests };
+  const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
+  await start.waitFor({ timeout: 20_000 });
+  return { page, notice, guide, start, requests };
 }
 
 async function directContactAndFastReverse(browser) {
@@ -215,7 +214,7 @@ async function directContactAndFastReverse(browser) {
 }
 
 async function idleScroll(browser) {
-  const { page, guide, start, disclosure, requests } = await openHomepage(browser, {
+  const { page, guide, start, requests } = await openHomepage(browser, {
     viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
   });
   const originalGuide = await guide.elementHandle();
@@ -226,7 +225,7 @@ async function idleScroll(browser) {
   const nextSectionTop = await nextSection.evaluate((element) => element.offsetTop);
   await scrollToServices(page);
   await expectCorner(guide, start);
-  assert.equal(await disclosure.isVisible(), true);
+  assert.equal(await guide.getByRole('link').count(), 0);
   await expectSameFocus(start);
   assert.equal(await guide.evaluate((element, original) => element === original, originalGuide), true);
   assert.equal(await nextSection.evaluate((element) => element.offsetTop), nextSectionTop);
@@ -238,7 +237,7 @@ async function idleScroll(browser) {
   assert.equal(await nextSection.evaluate((element) => element.offsetTop), nextSectionTop);
   await expectSameFocus(start);
   await page.close();
-  console.log('PASS homepage shows the same focused voice entry and microphone notice after scrolling away and back');
+  console.log('PASS homepage shows the same single, focused voice entry after scrolling away and back');
 }
 
 async function welcomeAndTravel(browser) {
