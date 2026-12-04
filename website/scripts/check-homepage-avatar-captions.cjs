@@ -7,11 +7,14 @@ assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 function installCaptionSubstitute() {
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
     value: async () => {
+      window.microphoneRequests += 1;
       const microphone = { readyState: 'live', stop() { this.readyState = 'ended'; } };
       return { getTracks: () => [microphone] };
     },
   });
+  window.microphoneRequests = 0;
   window.captionSessions = [];
+  window.sentQuestions = [];
   window.__wetrendsAvatarSubstitute = (callbacks, { attemptId }) => {
     let sessionId = null;
     let audioContext;
@@ -36,6 +39,7 @@ function installCaptionSubstitute() {
         callbacks.onReady(sessionId);
       },
       getSessionId: () => sessionId,
+      sendUserMessage(text) { window.sentQuestions.push({ sessionId, text }); },
       async stop() {
         clearInterval(timer);
         stream.getTracks().forEach((track) => track.stop());
@@ -62,6 +66,7 @@ async function openGuide(browser, viewport) {
   const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
   const start = guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ });
   const close = guide.getByRole('button', { name: 'Close voice guide' });
+  assert.equal(await guide.getByRole('textbox', { name: 'Type a question' }).count(), 0);
   await start.click();
   await close.waitFor({ timeout: 10_000 });
   const captions = guide.getByRole('region', { name: 'Live captions' });
@@ -122,6 +127,53 @@ async function stableCaptions(browser) {
   console.log('PASS both speakers update one stable Live captions region on desktop and mobile');
 }
 
+async function visitorSwitchesBetweenSpeechAndText(browser) {
+  const { page, guide, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  try {
+    const input = guide.getByRole('textbox', { name: 'Type a question' });
+    const send = guide.getByRole('button', { name: 'Send', exact: true });
+    await input.waitFor({ timeout: 3_000 });
+    await emitCaption(page, { role: 'user', id: 'voice-1', content: 'What does WeTrends do?' });
+    await captions.getByText('What does WeTrends do?', { exact: true }).waitFor();
+    await captions.getByText('You', { exact: true }).waitFor();
+    await emitCaption(page, { role: 'persona', id: 'answer-1', content: 'We design websites.' });
+    await captions.getByText('We design websites.', { exact: true }).waitFor();
+
+    await input.fill('   ');
+    await input.press('Enter');
+    assert.equal(await page.evaluate(() => window.sentQuestions.length), 0);
+    const question = 'What about education websites?';
+    await input.fill(`  ${question}  `);
+    assert.equal(await page.evaluate(() => window.sentQuestions.length), 0);
+    await page.keyboard.press('Tab');
+    assert.equal(await send.evaluate((button) => document.activeElement === button), true);
+    await page.keyboard.press('Enter');
+    await captions.getByText(question, { exact: true }).waitFor();
+    await captions.getByText('You', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '');
+
+    await emitCaption(page, { role: 'persona', id: 'answer-2', content: 'We have an education case study.' });
+    await captions.getByText('We have an education case study.', { exact: true }).waitFor();
+    await captions.getByText('Guide', { exact: true }).waitFor();
+    await emitCaption(page, { role: 'user', id: 'voice-2', content: 'Can you tell me more?' });
+    await captions.getByText('Can you tell me more?', { exact: true }).waitFor();
+    await captions.getByText('You', { exact: true }).waitFor();
+
+    assert.deepEqual(await page.evaluate(() => ({
+      sessions: window.captionSessions.length,
+      microphones: window.microphoneRequests,
+      sent: window.sentQuestions.map(({ sessionId, text }) => [Boolean(sessionId), text]),
+    })), { sessions: 1, microphones: 1, sent: [[true, question]] });
+    await page.keyboard.press('Tab');
+    assert.equal(await close.evaluate((button) => document.activeElement === button), true);
+    await page.keyboard.press('Enter');
+    await input.waitFor({ state: 'hidden' });
+  } finally {
+    await page.close();
+  }
+  console.log('PASS one microphone and Voice session support speech, keyboard text and speech again');
+}
+
 async function captionsTravelWithVoiceSession(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 }]) {
     const { page, guide, captions, close } = await openGuide(browser, viewport);
@@ -130,6 +182,10 @@ async function captionsTravelWithVoiceSession(browser) {
       const words = captions.getByText('This is your guide.', { exact: true });
       await words.waitFor();
       const originalCaption = await captions.elementHandle();
+      const input = guide.getByRole('textbox', { name: 'Type a question' });
+      const draft = 'A follow-up from the enquiry dock';
+      await input.fill(draft);
+      const originalInput = await input.elementHandle();
       const player = await guide.evaluateHandle((panel) => [...panel.querySelectorAll('video')]
         .find((video) => video.srcObject));
       const playerTime = await player.evaluate((video) => video.currentTime);
@@ -141,6 +197,7 @@ async function captionsTravelWithVoiceSession(browser) {
       await settleScroll(page);
       assert.equal(await guide.evaluate((element) => getComputedStyle(element).position), 'fixed');
       assert.equal(await words.isVisible(), true);
+      assert.equal(await input.inputValue(), draft);
 
       const step = page.getByText('Step 1 of 4', { exact: true });
       await step.evaluate((element) => {
@@ -155,6 +212,8 @@ async function captionsTravelWithVoiceSession(browser) {
       const dockGap = stepBox - guideBox.y - guideBox.height;
       assert.ok(dockGap >= 0 && dockGap <= 28, `Guide sits above the enquiry steps: ${dockGap}px`);
       assert.equal(await captions.evaluate((element, original) => element === original, originalCaption), true);
+      assert.equal(await input.evaluate((element, original) => element === original, originalInput), true);
+      assert.equal(await input.inputValue(), draft);
       assert.equal(await words.isVisible(), true);
       assert.equal(await close.evaluate((button) => document.activeElement === button), true);
       await page.waitForFunction(({ video, time }) => video.isConnected && video.currentTime > time, {
@@ -164,27 +223,33 @@ async function captionsTravelWithVoiceSession(browser) {
       assert.deepEqual(await player.evaluate((video) => video.srcObject.getTracks()
         .map((track) => [track.kind, track.readyState]).sort()), [['audio', 'live'], ['video', 'live']]);
       assert.equal(await page.evaluate(() => window.captionSessions.length), 1);
+      await input.press('Enter');
+      await captions.getByText(draft, { exact: true }).waitFor();
       await close.click();
     } finally {
       await page.close();
     }
   }
-  console.log('PASS the same captions, playing media and controls follow the guide from Hero to corner and enquiry dock');
+  console.log('PASS captions, playing media and the editable draft follow the guide from Hero to corner and enquiry dock');
 }
 
 async function captionsClearWithVoiceSession(browser) {
-  const { page, captions, start, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const { page, guide, captions, start, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const input = guide.getByRole('textbox', { name: 'Type a question' });
   const say = (text, index) => emitCaption(page, { role: 'user', id: 'visitor', content: text }, index);
   try {
     await say('First session.');
     await captions.getByText('First session.', { exact: true }).waitFor();
+    await input.fill('Unsent draft before closing');
     await close.click();
+    await input.waitFor({ state: 'hidden' });
     await captions.waitFor({ state: 'hidden' });
 
     await say('Caption after closure.');
     await start.click();
     await captions.waitFor();
     assert.equal((await captions.textContent()).trim(), '');
+    assert.equal(await input.inputValue(), '');
     await say('Second session.', 1);
     await captions.getByText('Second session.', { exact: true }).waitFor();
     await say('Caption from the previous session.');
@@ -192,14 +257,18 @@ async function captionsClearWithVoiceSession(browser) {
     await captions.getByText('Second session.', { exact: true }).waitFor({ timeout: 3_000 });
     assert.equal(await captions.getByText('Caption from the previous session.', { exact: true }).count(), 0);
 
+    await input.fill('Unsent draft before disconnect');
     await page.evaluate(() => window.captionSessions[1].onClosed());
+    await input.waitFor({ state: 'hidden' });
     await captions.waitFor({ state: 'hidden' });
     await say('Caption after disconnect.', 1);
     await start.click();
     await captions.waitFor();
     assert.equal((await captions.textContent()).trim(), '');
+    assert.equal(await input.inputValue(), '');
     await say('Third session.', 2);
     await captions.getByText('Third session.', { exact: true }).waitFor();
+    await input.fill('Unsent draft before navigating away');
 
     const closedOnNavigation = page.waitForResponse((response) =>
       new URL(response.url()).pathname === '/api/homepage-avatar/session/' && response.request().method() === 'DELETE');
@@ -209,15 +278,20 @@ async function captionsClearWithVoiceSession(browser) {
     await page.goBack();
     await start.waitFor();
     await captions.waitFor({ state: 'hidden' });
+    await start.click();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '');
+    await close.click();
   } finally {
     await page.close();
   }
-  console.log('PASS ending, disconnecting and leaving the homepage clear captions and ignore late events');
+  console.log('PASS ending, disconnecting and leaving the homepage clear captions and drafts and ignore late events');
 }
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    await visitorSwitchesBetweenSpeechAndText(browser);
     await stableCaptions(browser);
     await captionsTravelWithVoiceSession(browser);
     await captionsClearWithVoiceSession(browser);

@@ -87,6 +87,11 @@ export function createAvatarIdleMonitor(onIdle: () => void) {
       if (lastActivityAt !== undefined) lastActivityAt = now;
       check();
     },
+    visitorMessage() {
+      if (lastActivityAt === undefined) return;
+      lastActivityAt = Date.now();
+      check();
+    },
     useVisitorAudio(stream: MediaStream) {
       visitor = observeAudio(context, stream, samples);
     },

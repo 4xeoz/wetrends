@@ -70,7 +70,7 @@ const sections = [
     body: (
       <div className="space-y-3">
         <p>If the guide is available and you choose Start voice guide and grant microphone access, Anam processes your voice to recognise your question and speak a reply. Choose Close voice guide or leave the homepage to end microphone capture. Your analytics choice is separate.</p>
-        <p>WeTrends does not store conversation audio or dialogue in its website, analytics or application logs. We configure Anam to disable session recording and transcripts. Anam may retain other session reports, such as timing and status.</p>
+        <p>Anam also processes the questions you type and send during the conversation. WeTrends does not store conversation audio or dialogue in its website, analytics or application logs. We configure Anam to disable session recording and transcripts. Anam may retain other session reports, such as timing and status.</p>
       </div>
     ),
   }] : []),

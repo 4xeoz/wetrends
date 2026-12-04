@@ -211,6 +211,31 @@
   margin: 10px 3px 2px;
 }
 
+.guideComposer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 8px 3px 0;
+}
+
+.guideComposer input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #ffffff73;
+  border-radius: 14px;
+  color: white;
+  background: #28121c;
+  font-size: 1rem;
+}
+
+.guideComposer input::placeholder { color: #ffffffb3; }
+
+.guideComposer p {
+  grid-column: 1 / -1;
+  font-size: .875rem;
+}
+
+.guideComposer button,
 .guideControls button {
   min-height: 44px;
   padding: 8px 14px;
@@ -222,6 +247,13 @@
   font-weight: 650;
 }
 
+.guideComposer button[aria-disabled='true'] {
+  border-color: #ffffff36;
+  background: #ffffff1a;
+  color: #ffffffb3;
+}
+
+.guideComposer button:not([aria-disabled='true']):hover,
 .guideControls button:hover { background: #A3244A; }
 
 .guideLinks {
@@ -288,7 +320,7 @@
 
 .resourceCard p { margin-top: 3px; }
 
-.hero a:focus-visible, .guideControls button:focus-visible {
+.hero a:focus-visible, .guideControls button:focus-visible, .guideComposer :focus-visible {
   outline: 2px solid white;
   outline-offset: 4px;
 }

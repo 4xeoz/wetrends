@@ -21,6 +21,7 @@ export type AvatarProvider = {
   start(video: HTMLVideoElement, microphone: MediaStream): Promise<void>;
   stop(): Promise<void>;
   getSessionId(): string | null;
+  sendUserMessage(text: string): void;
   resumePlayback?(): Promise<void>;
 };
 
@@ -159,6 +160,10 @@ export async function createAvatarProvider(session: AvatarSession, callbacks: Av
       }
     },
     getSessionId: () => client.getActiveSessionId(),
+    sendUserMessage(text) {
+      if (stopped || !ready || !client.isStreaming()) throw new Error('Voice session is unavailable');
+      client.sendUserMessage(text);
+    },
     async stop() {
       stopped = true;
       unsubscribeTool();

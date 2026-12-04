@@ -59,6 +59,8 @@ function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState
     result.cards.some((card) => !dismissal.sourceIds.has(card.sourceId)));
 }
 
+type AvatarTurn = { source: 'speech'; id: string } | { source: 'typed' };
+
 type Attempt = {
   video: HTMLVideoElement;
   abort: AbortController;
@@ -71,7 +73,7 @@ type Attempt = {
   idle: ReturnType<typeof createAvatarIdleMonitor>;
   connectionTimer?: number;
   corpusTimer?: number;
-  turnId?: string;
+  turn?: AvatarTurn;
   seenTurns: Set<string>;
   toolCalls: Set<string>;
   toolRequest?: AbortController;
@@ -147,6 +149,8 @@ export function useHomepageAvatar() {
   const [canResumeAudio, setCanResumeAudio] = useState(false);
   const [clipboard, setClipboard] = useState(emptyClipboard);
   const [caption, setCaption] = useState<Caption | null>(null);
+  const [draft, setDraft] = useState('');
+  const [textSendFailed, setTextSendFailed] = useState(false);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
   const openDeferredClipboard = useCallback(() => {
@@ -168,6 +172,8 @@ export function useHomepageAvatar() {
     if (result) {
       setClipboard(emptyClipboard);
       setCaption(null);
+      setDraft('');
+      setTextSendFailed(false);
       setCanResumeAudio(false);
       setState(result);
     }
@@ -232,6 +238,33 @@ export function useHomepageAvatar() {
     };
   }, [available, state]);
 
+  const clearClipboardCards = () => {
+    setClipboard((current) => current.result ? { ...current, result: null } : current);
+  };
+
+  function beginTurn(attempt: Attempt, turn?: AvatarTurn) {
+    attempt.turn = turn;
+    attempt.toolRequest?.abort();
+    clearClipboardCards();
+  }
+
+  function sendQuestion() {
+    const attempt = active.current;
+    const text = draft.trim();
+    if (!attempt?.ready || !attempt.provider || !text) return;
+    try {
+      attempt.provider.sendUserMessage(text);
+    } catch {
+      setTextSendFailed(true);
+      return;
+    }
+    beginTurn(attempt, { source: 'typed' });
+    setDraft('');
+    setTextSendFailed(false);
+    setCaption({ speaker: 'You', text });
+    attempt.idle.visitorMessage();
+  }
+
   async function start() {
     if (active.current || !available || !videoSlot.current) return;
     const connectionTimeoutMs = availability;
@@ -258,9 +291,6 @@ export function useHomepageAvatar() {
     };
     active.current = attempt;
     const isCurrent = () => active.current === attempt;
-    const clearClipboardCards = () => {
-      setClipboard((current) => current.result ? { ...current, result: null } : current);
-    };
     setState('permission');
 
     try {
@@ -360,20 +390,16 @@ export function useHomepageAvatar() {
           if (!isCurrent() || !attempt.ready) return;
           const knownId = id !== 'unknown' && EVENT_ID_PATTERN.test(id);
           // Text events may arrive after a later speech start. Use their ID only as a fallback.
-          if (source === 'user-message' && (attempt.turnId || !knownId)) return;
-          if (!knownId) {
-            attempt.turnId = undefined;
-          } else {
+          if (source === 'user-message' && (attempt.turn || !knownId)) return;
+          if (knownId) {
             if (attempt.seenTurns.has(id)) return;
             attempt.seenTurns.add(id);
-            attempt.turnId = id;
           }
-          attempt.toolRequest?.abort();
-          clearClipboardCards();
+          beginTurn(attempt, knownId ? { source: 'speech', id } : undefined);
         },
         async findPublicResources(call) {
-          const isCurrentTurn = () => isCurrent() && attempt.ready && Boolean(attempt.turnId) &&
-            attempt.turnId === call.correlationId && call.sessionId === attempt.sessionId &&
+          const isCurrentTurn = () => isCurrent() && attempt.ready && attempt.turn?.source === 'speech' &&
+            attempt.turn.id === call.correlationId && call.sessionId === attempt.sessionId &&
             attempt.provider?.getSessionId() === call.sessionId;
           if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
           attempt.toolCalls.add(call.toolCallId);
@@ -466,6 +492,13 @@ export function useHomepageAvatar() {
     state,
     canResumeAudio,
     caption,
+    draft,
+    textSendFailed,
+    editDraft: (text: string) => {
+      setDraft(text);
+      setTextSendFailed(false);
+    },
+    sendQuestion,
     cards: clipboard.result?.cards ?? [],
     clipboardOpen: clipboard.result !== null && !clipboard.result.deferred && clipboard.dismissal === null,
     clipboardDeferred: clipboard.result?.deferred ?? false,

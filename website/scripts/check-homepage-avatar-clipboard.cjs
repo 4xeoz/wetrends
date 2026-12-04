@@ -219,8 +219,56 @@ function installClipboardSubstitute() {
       };
     },
     getSessionId: () => sessionId,
+    sendUserMessage() {},
     async stop() {},
   });
+}
+
+async function checkTypedQuestionSupersedesSpeech(browser) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  try {
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(installClipboardSubstitute);
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+    await guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ }).click();
+    await guide.getByText('Ready. Ask a question in English.').waitFor();
+    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const query = 'Could you show me an education website case study for an education team?';
+    const say = (correlationId) => page.evaluate((call) => window.clipboardJourney.ask(call), { correlationId, query });
+    assert.match(await say('spoken-education'), /Nopeca/);
+    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    await page.evaluate((query) => {
+      window.clipboardJourney.refresh = window.clipboardJourney.tool({
+        correlationId: 'spoken-education', toolCallId: 'held-open-refresh', query,
+      });
+    }, query);
+    await page.waitForFunction(() => window.clipboardJourney.heldResult?.toolCallId === 'held-open-refresh');
+
+    const input = guide.getByRole('textbox', { name: 'Type a question' });
+    await input.fill('What about a university admissions website?');
+    await input.press('Enter');
+    await clipboard.waitFor({ state: 'hidden', timeout: 3_000 });
+    assert.match(await page.evaluate(() => {
+      window.clipboardJourney.release();
+      return window.clipboardJourney.refresh;
+    }), /Discard this search.*current question/);
+
+    const lateSpeech = await page.evaluate((query) => {
+      window.clipboardJourney.turn('late-user-transcript', 'user-message');
+      return window.clipboardJourney.tool({ correlationId: 'late-user-transcript', query });
+    }, query);
+    assert.match(lateSpeech, /Discard this search.*current question/);
+    assert.equal(await clipboard.count(), 0);
+
+    assert.match(await say('new-spoken-education'), /Nopeca/);
+    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    await guide.getByRole('button', { name: 'Close voice guide' }).click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS a typed question clears earlier speech cards and rejects late results before the next spoken question');
 }
 
 async function checkMobileKeyboard(browser) {
@@ -362,6 +410,10 @@ async function main() {
   });
 
   try {
+    if (process.argv.includes('--typed')) {
+      await checkTypedQuestionSupersedesSpeech(browser);
+      return;
+    }
     if (process.argv.includes('--hero')) {
       await checkHeroClipboardExpansion(browser);
       return;
@@ -372,6 +424,7 @@ async function main() {
     }
     await checkHeroClipboardExpansion(browser);
     await checkDockWithOpenClipboard(browser);
+    await checkTypedQuestionSupersedesSpeech(browser);
     await checkMobileKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;

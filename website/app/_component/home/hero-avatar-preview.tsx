@@ -91,6 +91,27 @@ export default function HeroAvatarPreview() {
               </div>
             </section>
           )}
+          {guide.state === 'ready' && (
+            <form
+              className={styles.guideComposer}
+              onSubmit={(event) => {
+                event.preventDefault();
+                guide.sendQuestion();
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Type a question"
+                placeholder="Type a question"
+                autoComplete="off"
+                enterKeyHint="send"
+                value={guide.draft}
+                onChange={(event) => guide.editDraft(event.target.value)}
+              />
+              <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
+              {guide.textSendFailed && <p role="status">Message could not be sent. Try again.</p>}
+            </form>
+          )}
           <div className={!available ? styles.guideActionsHidden : undefined}>
             {!active && (
               <p className={styles.guideDisclosure}>
