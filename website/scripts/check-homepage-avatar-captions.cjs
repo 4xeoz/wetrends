@@ -39,7 +39,13 @@ function installCaptionSubstitute() {
         callbacks.onReady(sessionId);
       },
       getSessionId: () => sessionId,
-      sendUserMessage(text) { window.sentQuestions.push({ sessionId, text }); },
+      sendUserMessage(text) {
+        if (window.rejectNextQuestion) {
+          window.rejectNextQuestion = false;
+          throw new Error('Voice session is unavailable');
+        }
+        window.sentQuestions.push({ sessionId, text });
+      },
       async stop() {
         clearInterval(timer);
         stream.getTracks().forEach((track) => track.stop());
@@ -64,7 +70,7 @@ async function openGuide(browser, viewport) {
   assert.equal((await page.goto(origin)).status(), 200);
   await page.getByRole('button', { name: 'Decline', exact: true }).click();
   const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-  const start = guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ });
+  const start = guide.getByRole('button', { name: 'Talk To Your Guide', exact: true });
   const close = guide.getByRole('button', { name: 'Close voice guide' });
   assert.equal(await guide.getByRole('textbox', { name: 'Type a question' }).count(), 0);
   await start.click();
@@ -174,6 +180,61 @@ async function visitorSwitchesBetweenSpeechAndText(browser) {
     await page.close();
   }
   console.log('PASS one microphone and Voice session support speech, keyboard text and speech again');
+}
+
+async function visitorCanRetryAnUnansweredQuestion(browser) {
+  const { page, guide, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const input = guide.getByRole('textbox', { name: 'Type a question' });
+  const noReply = guide.getByText('No reply from the guide yet. You can try again.', { exact: true });
+  const question = 'Could you show me an education website case study?';
+  const earlierReply = {
+    role: 'persona', id: 'previous-answer',
+    correlationId: 'external::aaaaaaaa-0000-4000-8000-000000000001',
+    content: 'This is an earlier answer.',
+  };
+  try {
+    await input.waitFor();
+    await page.clock.install();
+    await emitCaption(page, earlierReply);
+    await captions.getByText(earlierReply.content, { exact: true }).waitFor();
+
+    await page.evaluate(() => { window.rejectNextQuestion = true; });
+    await input.fill(question);
+    await input.press('Enter');
+    await guide.getByText('Message could not be sent. Try again.', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), question);
+
+    await input.press('Enter');
+    await captions.getByText(question, { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '');
+    await emitCaption(page, { ...earlierReply, content: 'The previous answer continued.' });
+    await page.clock.fastForward(13_000);
+    await noReply.waitFor({ timeout: 3_000 });
+    assert.equal(await input.inputValue(), question);
+    assert.equal(await page.evaluate(() => window.sentQuestions.length), 1, 'The site does not resend automatically');
+
+    await input.press('Enter');
+    await emitCaption(page, {
+      role: 'persona', id: 'new-answer',
+      correlationId: 'external::aaaaaaaa-0000-4000-8000-000000000002',
+      content: 'There is a relevant example.',
+    });
+    await captions.getByText('There is a relevant example.', { exact: true }).waitFor();
+    await page.clock.fastForward(13_000);
+    assert.equal(await noReply.count(), 0);
+    assert.equal(await input.inputValue(), '');
+
+    await input.fill('An unanswered follow-up.');
+    await input.press('Enter');
+    await input.fill('A newer unsent draft.');
+    await page.clock.fastForward(13_000);
+    await noReply.waitFor({ timeout: 3_000 });
+    assert.equal(await input.inputValue(), 'A newer unsent draft.');
+    await close.click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS rejected and unanswered text can be retried, and a newer draft is preserved');
 }
 
 async function captionsTravelWithVoiceSession(browser) {
@@ -293,6 +354,7 @@ async function captionsClearWithVoiceSession(browser) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    await visitorCanRetryAnUnansweredQuestion(browser);
     await visitorSwitchesBetweenSpeechAndText(browser);
     await stableCaptions(browser);
     await captionsTravelWithVoiceSession(browser);

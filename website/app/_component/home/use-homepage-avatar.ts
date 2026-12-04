@@ -5,10 +5,11 @@ import { useHomepageEnquiryKeyboard } from './use-homepage-enquiry-keyboard';
 import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
-  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
-  STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
+  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, MAX_RESOURCE_CANDIDATES, MAX_RESOURCE_QUERY_LENGTH,
+  NO_RESOURCE_FACTS, STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
   type AvatarPreview, type AvatarSession, type ClipboardResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
+import { asksForPortfolioEvidence, isNopecaQuery, isUniversityAdmissionsQuery } from '@/lib/homepage-avatar/question-scope';
 
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
   'capacity' | 'timeout' | 'unavailable' | 'connection-failed' | 'cancelled' | 'ended' | 'disconnected' |
@@ -19,6 +20,7 @@ const CORPUS_CHECK_TIMEOUT_MS = 3_000;
 const CLOSE_NOTICE_TIMEOUT_MS = 12_000;
 const CLOSE_RETRY_DELAYS_MS = [250, 750] as const;
 const MAX_TYPED_SEND_WINDOW_MS = 10;
+const TYPED_REPLY_TIMEOUT_MS = 12_000;
 const TYPED_CORRELATION_PREFIX = 'external::';
 
 type CloseNotice = {
@@ -64,8 +66,18 @@ function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState
 }
 
 type AvatarTurn = { source: 'speech'; id: string } | {
-  source: 'typed'; sendWindow?: { startedAt: number; finishedAt: number }; id?: string;
+  source: 'typed'; question: string; sendWindow?: { startedAt: number; finishedAt: number };
+  id?: string; replyTimer?: number;
 };
+
+function clearTypedReplyTimer(turn?: AvatarTurn) {
+  if (turn?.source === 'typed') window.clearTimeout(turn.replyTimer);
+}
+
+function isTypedCorrelation(id: unknown): id is string {
+  return typeof id === 'string' && id.startsWith(TYPED_CORRELATION_PREFIX) &&
+    UUID_PATTERN.test(id.slice(TYPED_CORRELATION_PREFIX.length));
+}
 
 function typedActionTime(value: string | undefined) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z?$/.test(value)) return;
@@ -89,6 +101,7 @@ type Attempt = {
   turn?: AvatarTurn;
   lastTypedSendAt: number;
   seenTurns: Set<string>;
+  seenTypedReplies: Set<string>;
   toolCalls: Set<string>;
   toolRequest?: AbortController;
 };
@@ -139,6 +152,7 @@ function stopProvider(attempt: Attempt) {
 function releaseAttempt(attempt: Attempt) {
   window.clearTimeout(attempt.connectionTimer);
   window.clearTimeout(attempt.corpusTimer);
+  clearTypedReplyTimer(attempt.turn);
   attempt.idle.close();
   attempt.abort.abort();
   attempt.toolRequest?.abort();
@@ -165,7 +179,7 @@ export function useHomepageAvatar() {
   const [clipboard, setClipboard] = useState(emptyClipboard);
   const [caption, setCaption] = useState<Caption | null>(null);
   const [draft, setDraft] = useState('');
-  const [textSendFailed, setTextSendFailed] = useState(false);
+  const [textSendStatus, setTextSendStatus] = useState<'rejected' | 'unanswered' | null>(null);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
   const openDeferredClipboard = useCallback(() => {
@@ -188,7 +202,7 @@ export function useHomepageAvatar() {
       setClipboard(emptyClipboard);
       setCaption(null);
       setDraft('');
-      setTextSendFailed(false);
+      setTextSendStatus(null);
       setCanResumeAudio(false);
       setState(result);
     }
@@ -262,7 +276,9 @@ export function useHomepageAvatar() {
   };
 
   function beginTurn(attempt: Attempt, turn?: AvatarTurn) {
+    clearTypedReplyTimer(attempt.turn);
     attempt.turn = turn;
+    setTextSendStatus(null);
     attempt.toolRequest?.abort();
     clearClipboardCards();
   }
@@ -276,7 +292,8 @@ export function useHomepageAvatar() {
     try {
       attempt.provider.sendUserMessage(text);
     } catch {
-      setTextSendFailed(true);
+      clearTypedReplyTimer(attempt.turn);
+      setTextSendStatus('rejected');
       return;
     }
     const finishedAt = Date.now();
@@ -284,9 +301,15 @@ export function useHomepageAvatar() {
     const sendWindow = startedAt > attempt.lastTypedSendAt && finishedAt >= startedAt &&
       finishedAt - startedAt <= MAX_TYPED_SEND_WINDOW_MS ? { startedAt, finishedAt } : undefined;
     attempt.lastTypedSendAt = Math.max(attempt.lastTypedSendAt, startedAt, finishedAt);
-    beginTurn(attempt, { source: 'typed', sendWindow });
+    const turn: AvatarTurn = { source: 'typed', question: text, sendWindow };
+    beginTurn(attempt, turn);
+    // The SDK send has no delivery acknowledgement. Offer a retry when there is no observed reply.
+    turn.replyTimer = window.setTimeout(() => {
+      if (active.current !== attempt || attempt.turn !== turn) return;
+      setDraft((current) => current || turn.question);
+      setTextSendStatus('unanswered');
+    }, TYPED_REPLY_TIMEOUT_MS);
     setDraft('');
-    setTextSendFailed(false);
     setCaption({ speaker: 'You', text });
     attempt.idle.visitorMessage();
   }
@@ -314,6 +337,7 @@ export function useHomepageAvatar() {
       }),
       lastTypedSendAt: -Infinity,
       seenTurns: new Set(),
+      seenTypedReplies: new Set(),
       toolCalls: new Set(),
     };
     active.current = attempt;
@@ -397,8 +421,17 @@ export function useHomepageAvatar() {
         onAudioBlocked() {
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
         },
-        onCaption({ role, id, utteranceId, content }) {
+        onCaption({ role, id, utteranceId, content, correlationId }) {
           if (!isCurrent() || !content) return;
+          if (role === 'persona' && isTypedCorrelation(correlationId)) {
+            const turn = attempt.turn;
+            const ongoingReply = attempt.seenTypedReplies.has(correlationId) || attempt.seenTurns.has(correlationId);
+            if (turn?.source === 'typed' && (turn.id ? turn.id === correlationId : !ongoingReply)) {
+              clearTypedReplyTimer(turn);
+              setTextSendStatus((current) => current === 'unanswered' ? null : current);
+            }
+            attempt.seenTypedReplies.add(correlationId);
+          }
           const speaker = role === 'user' ? 'You' : 'Guide';
           setCaption((previous) => {
             const sameUtterance = previous?.speaker === speaker && previous.messageId === id &&
@@ -431,8 +464,7 @@ export function useHomepageAvatar() {
             attempt.provider?.getSessionId() === call.sessionId;
           if (!turn || !isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
           if (turn.source === 'typed') {
-            if (!call.correlationId.startsWith(TYPED_CORRELATION_PREFIX) ||
-              !UUID_PATTERN.test(call.correlationId.slice(TYPED_CORRELATION_PREFIX.length))) return STALE_RESOURCE_RESULT;
+            if (!isTypedCorrelation(call.correlationId)) return STALE_RESOURCE_RESULT;
             const actionTime = typedActionTime(timestampUserAction);
             if (actionTime === undefined) return NO_RESOURCE_FACTS;
             const { sendWindow } = turn;
@@ -440,10 +472,26 @@ export function useHomepageAvatar() {
               (turn.id ? turn.id !== call.correlationId : attempt.seenTurns.has(call.correlationId))) return STALE_RESOURCE_RESULT;
             turn.id = call.correlationId;
             attempt.seenTurns.add(call.correlationId);
+            clearTypedReplyTimer(turn);
           } else if (turn.id !== call.correlationId) {
             return STALE_RESOURCE_RESULT;
           }
           attempt.toolCalls.add(call.toolCallId);
+          let { query, candidateResourceIds } = call;
+          if (turn.source === 'typed') {
+            const isAdmissions = isUniversityAdmissionsQuery(turn.question);
+            const matchesNopeca = isNopecaQuery(turn.question);
+            if (isAdmissions || matchesNopeca) {
+              // Keep explicit portfolio scope if the Persona rewrites it as a general service question.
+              if (turn.question.length > MAX_RESOURCE_QUERY_LENGTH) return NO_RESOURCE_FACTS;
+              query = turn.question;
+              if (isAdmissions && asksForPortfolioEvidence(query)) candidateResourceIds = [];
+              if (matchesNopeca) {
+                candidateResourceIds = ['case:nopeca', ...candidateResourceIds.filter((id) => id !== 'case:nopeca')]
+                  .slice(0, MAX_RESOURCE_CANDIDATES);
+              }
+            }
+          }
           attempt.toolRequest?.abort();
           // Keep settled cards visible while the current turn gets another verified result.
           const controller = new AbortController();
@@ -453,7 +501,7 @@ export function useHomepageAvatar() {
             const resources = await fetch(AVATAR_RESOURCES_PATH, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ...call, attemptId: attempt.attemptId }),
+              body: JSON.stringify({ ...call, query, candidateResourceIds, attemptId: attempt.attemptId }),
               signal: controller.signal,
             });
             if (resources.status === 409) {
@@ -535,10 +583,10 @@ export function useHomepageAvatar() {
     canResumeAudio,
     caption,
     draft,
-    textSendFailed,
+    textSendStatus,
     editDraft: (text: string) => {
       setDraft(text);
-      setTextSendFailed(false);
+      setTextSendStatus(null);
     },
     sendQuestion,
     cards: clipboard.result?.cards ?? [],

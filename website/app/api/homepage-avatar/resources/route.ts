@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { NextRequest } from 'next/server';
-import { EVENT_ID_PATTERN, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
+import { EVENT_ID_PATTERN, MAX_RESOURCE_CANDIDATES, MAX_RESOURCE_QUERY_LENGTH, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
 import { currentAvatarConfig, getAvatarAttempt } from '@/lib/homepage-avatar/server-attempts';
 import { acceptsAvatarRequest, avatarResponse, getAvatarProviderConfig } from '@/lib/homepage-avatar/server-config';
 import { findPublicResource } from '@/lib/homepage-avatar/server-provider';
@@ -12,8 +12,8 @@ const resourceRequest = z.object({
   sessionId: z.string().regex(UUID_PATTERN),
   toolCallId: z.string().regex(EVENT_ID_PATTERN),
   correlationId: z.string().regex(EVENT_ID_PATTERN).refine((id) => id !== 'unknown'),
-  query: z.string().trim().min(1).max(240),
-  candidateResourceIds: z.array(z.string().regex(EVENT_ID_PATTERN)).max(6),
+  query: z.string().trim().min(1).max(MAX_RESOURCE_QUERY_LENGTH),
+  candidateResourceIds: z.array(z.string().regex(EVENT_ID_PATTERN)).max(MAX_RESOURCE_CANDIDATES),
 }).strict();
 
 export async function POST(request: NextRequest) {

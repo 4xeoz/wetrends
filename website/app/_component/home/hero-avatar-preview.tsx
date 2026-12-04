@@ -98,7 +98,8 @@ export default function HeroAvatarPreview() {
                 onChange={(event) => guide.editDraft(event.target.value)}
               />
               <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
-              {guide.textSendFailed && <p role="status">Message could not be sent. Try again.</p>}
+              {guide.textSendStatus === 'rejected' && <p role="status">Message could not be sent. Try again.</p>}
+              {guide.textSendStatus === 'unanswered' && <p role="status">No reply from the guide yet. You can try again.</p>}
             </form>
           )}
           {available && (

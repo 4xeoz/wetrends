@@ -43,7 +43,7 @@ async function checkHeroClipboardExpansion(browser) {
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
       const close = guide.getByRole('button', { name: 'Close voice guide' });
       const player = guide.locator('video');
-      await guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ }).click();
+      await guide.getByRole('button', { name: 'Talk To Your Guide', exact: true }).click();
       await guide.getByText('Ready. Ask a question in English.').waitFor();
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -234,10 +234,11 @@ async function checkTypedQuestionResources(browser) {
     await page.goto(origin);
     await page.getByRole('button', { name: 'Decline', exact: true }).click();
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    await guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide', exact: true }).click();
     await guide.getByText('Ready. Ask a question in English.').waitFor();
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
-    const query = 'Could you show me an education website case study for an education team?';
+    const query = 'Do you have an example of a website for an education organisation? Please find a relevant case study.';
+    const broadQuery = 'What web design services does WeTrends offer?';
     const say = (correlationId) => page.evaluate((call) => window.clipboardJourney.ask(call), { correlationId, query });
     assert.match(await say('spoken-education'), /Nopeca/);
     await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
@@ -274,7 +275,12 @@ async function checkTypedQuestionResources(browser) {
     assert.match(lateSpeech, staleSearch);
     assert.equal(await clipboard.count(), 0);
 
-    const education = { correlationId: educationId, query, timestampUserAction: educationTime };
+    const education = {
+      correlationId: educationId,
+      query: broadQuery,
+      candidateResourceIds: ['service:web-design'],
+      timestampUserAction: educationTime,
+    };
     assert.match(await tool({ ...education, timestampUserAction: undefined }), noMatch);
     assert.match(await tool({ ...education, timestampUserAction: `${educationTime}+00:00` }), noMatch);
     assert.match(await tool({ ...education, sessionId: 'aaaaaaaa-0000-4000-8000-000000000001' }), staleSearch);
@@ -291,12 +297,29 @@ async function checkTypedQuestionResources(browser) {
       window.clipboardJourney.refresh = window.clipboardJourney.tool({ ...call, toolCallId: 'held-open-refresh-typed' });
     }, education);
     await page.waitForFunction(() => window.clipboardJourney.heldResult?.toolCallId === 'held-open-refresh-typed');
-    const admissionsQuery = 'What about an example of a university admissions website?';
+    const admissionsQuery = 'What about university admissions specifically?';
     const admissionsTime = await submit(admissionsQuery);
     await clipboard.waitFor({ state: 'hidden' });
-    assert.match(await tool({ correlationId: admissionsId, query: admissionsQuery, timestampUserAction: admissionsTime }), noMatch);
+    assert.match(await tool({
+      correlationId: admissionsId,
+      query: `${query} ${broadQuery}`,
+      candidateResourceIds: ['case:nopeca', 'service:web-design'],
+      timestampUserAction: admissionsTime,
+    }), noMatch);
     assert.match(await tool({ ...education, toolCallId: 'late-typed-education' }), staleSearch);
     assert.equal(await clipboard.count(), 0);
+
+    const admissionsServiceTime = await submit('Do you provide SEO services for university admissions?');
+    assert.match(await tool({
+      correlationId: 'external::aaaaaaaa-0000-4000-8000-000000000005',
+      query: 'SEO and content strategy services',
+      candidateResourceIds: ['case:nopeca', 'service:content-strategy'],
+      timestampUserAction: admissionsServiceTime,
+    }), /SEO/);
+    const seo = clipboard.getByRole('link', { name: /Content Strategy/i });
+    await seo.waitFor({ timeout: 3_000 });
+    assert.equal(new URL(await seo.getAttribute('href'), origin).searchParams.get('sourceId'), 'service:content-strategy');
+    assert.equal(await nopeca.count(), 0);
 
     assert.match(await say('new-spoken-education'), /Nopeca/);
     await nopeca.waitFor();
@@ -512,7 +535,7 @@ async function main() {
     };
     const ask = (call) => page.evaluate((request) => window.clipboardJourney.ask(request), call);
     const educationQuery = 'Could you show me an education website case study for an education team?';
-    const admissionsQuery = 'What about an example of a university admissions website?';
+    const admissionsQuery = 'What about university admissions specifically?';
     const education = await ask({
       correlationId: 'education-website',
       query: educationQuery,

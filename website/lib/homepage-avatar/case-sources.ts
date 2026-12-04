@@ -1,5 +1,5 @@
 import { caseStudies, type CaseStudy } from '../case-studies-data';
-import { asksOnlyForUnpublishedCommitment, mentionsTopic } from './question-scope';
+import { asksOnlyForUnpublishedCommitment, isNopecaQuery, mentionsTopic, portfolioRequest } from './question-scope';
 import { projectPublicSource } from './source-projection';
 
 const industryAliases: Readonly<Record<string, readonly string[]>> = {
@@ -8,8 +8,6 @@ const industryAliases: Readonly<Record<string, readonly string[]>> = {
   Healthcare: ['health care', 'medical clinic', 'health clinic'],
   'Healthcare AI': ['medical ai', 'clinical ai'],
 };
-
-const portfolioRequest = /\b(?:examples?|case stud(?:y|ies)|portfolio|past work|projects?|clients?|built|created|designed|done|made)\b/i;
 
 function projectCaseSource(study: CaseStudy) {
   return projectPublicSource({
@@ -28,22 +26,13 @@ function projectCaseSource(study: CaseStudy) {
       image: study.image,
     },
     matchesQuery: (query) => {
-      if (asksOnlyForUnpublishedCommitment(query) || /\buniversit(?:y|ies)\b/i.test(query)) return false;
       if (study.slug === 'nopeca') return isNopecaQuery(query);
+      if (asksOnlyForUnpublishedCommitment(query) || /\buniversit(?:y|ies)\b/i.test(query)) return false;
       const industryTopics = [study.industry, ...(industryAliases[study.industry] ?? [])];
       return mentionsTopic(query, [study.client]) ||
         portfolioRequest.test(query) && mentionsTopic(query, [...industryTopics, study.service]);
     },
   });
-}
-
-function isNopecaQuery(query: string) {
-  // Education websites and reported enquiry design are the evidence scope for this case.
-  if (/\b(admissions?|universit(?:y|ies)|enrol(?:l)?ment|applications?|conversion rates?|metrics?)\b/i.test(query)) return false;
-  if (/\bnopeca\b/i.test(query)) return true;
-  return /\b(education|educational|schools?|learning providers?)\b/i.test(query) &&
-    /\b(websites?|web design|web development|sites?)\b/i.test(query) &&
-    portfolioRequest.test(query);
 }
 
 export const caseSources = caseStudies.map(projectCaseSource);
