@@ -183,6 +183,9 @@ async function directContactAndFastReverse(browser) {
       await expectCorner(guide, start);
       await scrollIntoForm(page, step);
       await expectDocked(guide, step);
+      await page.setViewportSize({ width: 430, height: 900 });
+      await settleScroll(page);
+      await expectDocked(guide, step);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     } else {
       await expectDocked(guide, step);
