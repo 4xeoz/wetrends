@@ -13,7 +13,7 @@ export default function AvatarClipboard({ id, cards, control, viewportRef }: {
   return (
     <div ref={viewportRef} className={placement.viewport}>
       {control && <div className={placement.controls}>{control}</div>}
-      <div id={id} aria-live="polite">
+      <div id={id} aria-live="polite" className={placement.region}>
         {cards.length > 0 && (
           <section className={`${styles.clipboard} ${placement.panel}`} aria-label="Clipboard">
             <h3>Clipboard</h3>
