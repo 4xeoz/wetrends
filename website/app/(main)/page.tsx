@@ -37,7 +37,8 @@ export const metadata: Metadata = {
 export default async function Home() {
   const result = await getDiscoveryReadyPosts(3);
   const posts = result.success && result.posts ? result.posts : [];
-  const HomepageHero = isHomepageAvatarEnabled() ? AvatarHero : Hero;
+  const avatarEnabled = isHomepageAvatarEnabled();
+  const HomepageHero = avatarEnabled ? AvatarHero : Hero;
 
   return (
     <div className="">
@@ -46,7 +47,7 @@ export default async function Home() {
       <CaseStudies />
       <Services />
       <BlogPreview posts={posts} />
-      <Contact/>
+      <Contact avatarEnabled={avatarEnabled} />
     </div>
   );
 }

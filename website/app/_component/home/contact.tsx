@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { Linkedin, Instagram, MapPin, Mail, ArrowUpRight } from 'lucide-react';
 import ContactForm from './contact-form';
 import Link from 'next/link';
+import styles from './hero.module.css';
 
 const contactInfo = [
   {
@@ -27,7 +28,7 @@ const socialLinks = [
   { icon: Linkedin, href: 'https://www.linkedin.com/company/wetrends-uk', label: 'LinkedIn' },
 ];
 
-export default function Contact() {
+export default function Contact({ avatarEnabled }: { avatarEnabled: boolean }) {
   const sectionRef = useRef<HTMLDivElement>(null);
   const isInView = useInView(sectionRef, { once: true, margin: "-100px" });
 
@@ -158,7 +159,7 @@ export default function Contact() {
 
           {/* Right: Progressive Contact Form */}
           <motion.div
-            initial={{ opacity: 0, x: 40 }}
+            initial={{ opacity: 0, x: avatarEnabled ? 0 : 40 }}
             animate={isInView ? { opacity: 1, x: 0 } : {}}
             transition={{ duration: 0.6, delay: 0.3 }}
           >
@@ -166,6 +167,7 @@ export default function Contact() {
               {/* Form container with border */}
               <div className="absolute -inset-px rounded-2xl sm:rounded-3xl bg-gradient-to-b from-white/20 to-transparent pointer-events-none" />
               <div className="relative rounded-2xl sm:rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6 md:p-8 backdrop-blur-sm">
+                {avatarEnabled && <div id="homepage-avatar-contact-slot" className={styles.contactSlot} aria-hidden="true" />}
                 <ContactForm />
               </div>
             </div>

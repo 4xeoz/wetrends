@@ -41,7 +41,15 @@
   margin-inline: auto;
 }
 
-.guideReveal { min-height: var(--avatar-hero-height, 0); }
+.guideReveal {
+  position: relative;
+  min-height: var(--avatar-hero-height, 0);
+}
+
+.contactSlot {
+  height: var(--avatar-contact-height, 0px);
+  margin-bottom: 16px;
+}
 
 .guideSlot:focus-within { animation: none; }
 
@@ -76,6 +84,22 @@
 
 .preview[data-avatar-placement='corner'][data-avatar-active='false'] .guideMedia {
   max-height: calc((1 - var(--avatar-scroll-progress)) * 620px);
+}
+
+.preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact]) {
+  position: absolute;
+  z-index: 45;
+  inset: var(--avatar-contact-top, 0px) auto auto var(--avatar-contact-left, 0px);
+  width: var(--avatar-contact-width);
+}
+
+.preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact]) .guideMedia {
+  max-height: min(175px, 26dvh);
+  overflow: clip;
+}
+
+.preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact])[data-avatar-active='false'] .guideMedia {
+  max-height: 0;
 }
 
 .previewTitle {
@@ -240,7 +264,7 @@
     animation: expand-guide 1000ms var(--preview-delay) ease both;
   }
 
-  .guideReveal:not(:has([data-avatar-placement='corner'])) { overflow: clip; }
+  .guideReveal:has([data-avatar-placement='hero']) { overflow: clip; }
 
   @keyframes expand-guide {
     from { grid-template-rows: minmax(0, 0fr); padding-top: 0; }
