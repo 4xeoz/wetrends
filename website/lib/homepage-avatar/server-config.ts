@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 
 import { readActiveCorpus, resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
 import { UUID_PATTERN } from './contract';
+import { isHomepageAvatarEnabled } from './release';
 import { isSubstituteId, SUBSTITUTE_KNOWLEDGE_GROUP_ID, substituteSourceBindings } from './substitute-bindings';
 
 export type AvatarProviderConfig = {
@@ -39,6 +40,8 @@ const substituteScope = {
 };
 
 export function getAvatarProviderConfig(): AvatarProviderConfig | null {
+  if (!isHomepageAvatarEnabled()) return null;
+
   const origin = controlledOrigin(process.env.HOMEPAGE_AVATAR_ORIGIN);
   if (!origin) return null;
 

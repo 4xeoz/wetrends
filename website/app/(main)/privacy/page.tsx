@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { isHomepageAvatarEnabled } from '@/lib/homepage-avatar/release';
 
 export const metadata: Metadata = {
   title: 'Privacy & Cookies | WeTrends',
@@ -7,6 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://wetrends.co.uk/privacy/' },
 };
 
+const showAvatarNotice = isHomepageAvatarEnabled();
 const sections = [
   {
     title: 'What we collect',
@@ -63,7 +65,7 @@ const sections = [
       <p>We keep information only while it is needed for the enquiry, service, gallery or order, and afterwards where accounting, tax, dispute, safeguarding or legal requirements justify retention. We review old enquiries and operational records and remove or anonymise them when those purposes no longer apply. Contract terms may set a more specific gallery or asset-retention period.</p>
     ),
   },
-  {
+  ...(showAvatarNotice ? [{
     title: 'Homepage AI voice guide',
     body: (
       <div className="space-y-3">
@@ -71,7 +73,7 @@ const sections = [
         <p>WeTrends does not store conversation audio or dialogue in its website, analytics or application logs. We configure Anam to disable session recording and transcripts. Anam may retain other session reports, such as timing and status.</p>
       </div>
     ),
-  },
+  }] : []),
   {
     title: 'Cookies and analytics',
     body: (
@@ -100,7 +102,7 @@ export default function PrivacyPage() {
           <p className="mt-2 text-black/65">
             Email <a className="font-semibold text-[#A3244A] underline underline-offset-4" href="mailto:team@wetrends.co.uk">team@wetrends.co.uk</a> with a privacy question or rights request.
           </p>
-          <p className="mt-3 text-sm text-black/45">Last updated: 4 December 2026</p>
+          <p className="mt-3 text-sm text-black/45">Last updated: {showAvatarNotice ? '4 December 2026' : '14 November 2026'}</p>
         </div>
 
         <div className="mt-12 space-y-10">

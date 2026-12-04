@@ -18,6 +18,36 @@ async function main() {
       return target.origin === origin ? route.continue() : route.abort();
     });
 
+    if (process.argv.includes('--release-disabled')) {
+      let avatarRequests = 0;
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname.startsWith('/api/homepage-avatar/')) avatarRequests += 1;
+      });
+      assert.equal((await page.goto(origin)).status(), 200);
+      const notice = page.getByRole('complementary', { name: 'Analytics preference' });
+      const hero = page.locator('section').filter({ has: page.getByRole('heading', { level: 1 }) });
+      await notice.waitFor({ timeout: 20_000 });
+      assert.equal(await notice.evaluate((element) => getComputedStyle(element).position), 'fixed');
+      assert.equal(await page.getByRole('region', { name: 'WeTrends AI guide' }).count(), 0);
+      assert.equal(await hero.getByRole('link', { name: 'Start Your Project' }).getAttribute('href'), '/#contact');
+      await notice.getByRole('button', { name: 'Decline' }).click();
+      await page.reload();
+      await page.getByRole('button', { name: 'Privacy choices' }).waitFor();
+      assert.equal(await notice.count(), 0);
+      assert.equal(avatarRequests, 0);
+      assert.equal(providerRequests, 0);
+
+      const availability = await page.request.get(`${origin}/api/homepage-avatar/session/`);
+      assert.equal(availability.status(), 200);
+      assert.deepEqual(await availability.json(), { available: false });
+      const start = await page.request.post(`${origin}/api/homepage-avatar/session/`, { headers: { Origin: origin } });
+      assert.equal(start.status(), 503);
+      await page.goto(`${origin}/privacy/`);
+      assert.equal(await page.getByRole('heading', { name: 'Homepage AI voice guide' }).count(), 0);
+      console.log('PASS release disabled keeps the original homepage and analytics and blocks voice sessions');
+      return;
+    }
+
     if (process.argv.includes('--disabled')) {
       await page.goto(origin);
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });

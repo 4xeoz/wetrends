@@ -24,13 +24,15 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Homepage AI guide
 
-The homepage shows the static preview and normal site links with the voice guide disabled by default. To exercise the same homepage with the controlled Anam substitute, bind the server to loopback and use the matching origin.
+The existing homepage is the default. `HOMEPAGE_AVATAR_ENABLED=true` enables the Avatar Hero and permits the server to consider voice requests. The voice server also requires an authorised loopback configuration. Leave the release switch off on public deployments. Set it consistently at build and server start so rendered pages and API routes agree.
+
+To exercise the Avatar Hero with the controlled Anam substitute, bind the server to loopback and use the matching origin.
 
 ```bash
-HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 yarn dev --hostname 127.0.0.1 --port 3000
+HOMEPAGE_AVATAR_ENABLED=true HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 yarn dev --hostname 127.0.0.1 --port 3000
 ```
 
-In another terminal, run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 yarn check:homepage-avatar`. This uses Playwright Chromium. Install it with `yarn playwright install chromium` or set `HOMEPAGE_AVATAR_TEST_CHROME` to a local Chrome executable. The substitute uses synthetic tokens and local provider responses. Run the check with `--disabled` against a server started with the voice mode unset to check the normal site fallback.
+In another terminal, run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 yarn check:homepage-avatar`. This uses Playwright Chromium. Install it with `yarn playwright install chromium` or set `HOMEPAGE_AVATAR_TEST_CHROME` to a local Chrome executable. The substitute uses synthetic tokens and local provider responses. Keep the release switch on and unset the voice mode to test the Avatar Hero fallback with `--disabled`. Turn the release switch off and run `--release-disabled` to verify the existing homepage and blocked voice endpoint.
 
 For the Clipboard regression check, start the substitute with `HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO=clipboard` and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-clipboard.cjs`. It exercises Nopeca followed by unsupported university admissions, delayed replies, approved evidence and the existing enquiry link in the homepage.
 
@@ -42,9 +44,9 @@ The awaiting Anam `CLIENT` tool `find_public_resources` accepts a focused `query
 
 The SDK's native Knowledge Tool completion event provides turn correlation and optional `documentsAccessed` filenames. Its result has no documented document UUID, revision or passage schema. WeTrends uses the official Knowledge Search API and confirms a returned document UUID and passage against the active revision. The result must also match the question’s topic and scope. Candidate IDs request cards from those results. The same verified source provides the tool facts and any applicable Clipboard card. The website checks the exact provider session before retrieving. A USER message can supply a turn ID when speech has not provided one. A later message cannot supersede a known current turn. The app processes the query in memory for the tool request. [Anam SDK tool events](https://anam.ai/docs/javascript-sdk/reference/events#tool-call-events) · [Anam Knowledge Search](https://anam.ai/docs/api-reference/knowledge/search-knowledge-group)
 
-Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed documents, provider retention and terminal session status are operator acceptance checks. The server-only gate checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona and Knowledge Group. Configure `HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS` as a JSON array of `{ sourceId, documentId, sourceRevision }` for the exact current revisions verified retrievable in that group. An attempt uses one corpus revision. The gate reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled. The attempt UUID is correlation metadata. A separate, short-lived HttpOnly cookie proves browser ownership for attempt status, resource requests, close notices and Clipboard links.
+Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed documents, provider retention and terminal session status are operator acceptance checks. With the release switch on, the server also checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona and Knowledge Group. Configure `HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS` as a JSON array of `{ sourceId, documentId, sourceRevision }` for the exact current revisions verified retrievable in that group. An attempt uses one corpus revision. The gate reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled. The attempt UUID is correlation metadata. A separate, short-lived HttpOnly cookie proves browser ownership for attempt status, resource requests, close notices and Clipboard links.
 
-Use the [controlled English acceptance runbook](docs/homepage-avatar-english-acceptance.md) for provider preflight, the spoken homepage and withdrawal scenarios, and the release decision. The public voice entry remains gated pending real acceptance.
+Use the [controlled English acceptance runbook](docs/homepage-avatar-english-acceptance.md) for provider preflight, the spoken homepage and withdrawal scenarios, and the release decision. Public voice requires a separate rollout decision and deployment configuration.
 
 #### Withdraw or replace active content
 
@@ -59,7 +61,7 @@ To exercise withdrawal through the homepage substitute, run the following from `
 ```bash
 fixture_dir=$(mktemp -d)
 node scripts/export-homepage-avatar-sources.mjs --substitute-manifest > "$fixture_dir/active.json"
-HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 \
+HOMEPAGE_AVATAR_ENABLED=true HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 \
   HOMEPAGE_AVATAR_ACTIVE_CORPUS_FILE="$fixture_dir/active.json" yarn dev --hostname 127.0.0.1 --port 3000
 ```
 

@@ -62,8 +62,9 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
   return null;
 }
 
-export function PostHogProvider({ children }: { children: React.ReactNode }) {
+export function PostHogProvider({ children, inlineHomepageNotice }: { children: ReactNode; inlineHomepageNotice: boolean }) {
   const pathname = usePathname();
+  const showInlineNotice = inlineHomepageNotice && pathname === '/';
   const privateClientPage = pathname?.startsWith('/recover/') || pathname?.startsWith('/pay/') || pathname?.startsWith('/book/');
   const [consent, setConsent] = useState<AnalyticsConsent>(null);
   const [ready, setReady] = useState(false);
@@ -101,7 +102,9 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
   const notice = ready && consent === null && !privateClientPage ? (
     <aside
       aria-label="Analytics preference"
-      className="mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
+      className={showInlineNotice
+        ? "mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
+        : "fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"}
     >
       <p className="text-sm leading-relaxed text-white/75">
         We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
@@ -138,12 +141,10 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <PageviewTracker enabled={consent === "granted" && !privateClientPage} />
       </Suspense>
-      <AnalyticsNoticeContext.Provider value={pathname === '/' ? notice : null}>
+      <AnalyticsNoticeContext.Provider value={showInlineNotice ? notice : null}>
         {children}
       </AnalyticsNoticeContext.Provider>
-      {pathname !== '/' && notice && (
-        <div className="fixed inset-x-4 bottom-4 z-[100]">{notice}</div>
-      )}
+      {!showInlineNotice && notice}
       {ready && consent !== null && !privateClientPage && (
         <button
           type="button"
