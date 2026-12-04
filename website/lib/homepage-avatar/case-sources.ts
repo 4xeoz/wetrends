@@ -1,13 +1,16 @@
-import { getCaseStudyBySlug, type CaseStudy } from '../case-studies-data';
+import { caseStudies, type CaseStudy } from '../case-studies-data';
+import { asksOnlyForUnpublishedCommitment } from './question-scope';
 import { projectPublicSource } from './source-projection';
 
-export function projectCaseSource(study: CaseStudy, matchesQuery: (query: string, retrievedFacts: string) => boolean) {
+function projectCaseSource(study: CaseStudy) {
   return projectPublicSource({
     id: `case:${study.slug}`,
     heading: `${study.client} case study`,
     facts: [
       `${study.client} is a published WeTrends case study in ${study.industry}. The service was ${study.service}.\n${study.description}`,
       `Published deliverables: ${study.deliverables.join(', ')}.`,
+      `${study.client} project challenge: ${study.challenge}`,
+      ...study.approach.map(({ title, description }) => `${study.client} approach, ${title}: ${description}`),
     ],
     card: {
       title: study.client,
@@ -15,7 +18,10 @@ export function projectCaseSource(study: CaseStudy, matchesQuery: (query: string
       pathname: `/case-studies/${study.slug}/`,
       image: study.image,
     },
-    matchesQuery,
+    matchesQuery: (query) => {
+      if (asksOnlyForUnpublishedCommitment(query) || /\buniversit(?:y|ies)\b/i.test(query)) return false;
+      return study.slug !== 'nopeca' || isNopecaQuery(query);
+    },
   });
 }
 
@@ -28,6 +34,4 @@ function isNopecaQuery(query: string) {
     /\b(examples?|case stud(?:y|ies)|portfolio|projects?|clients?|built|created|designed|done|made)\b/i.test(query);
 }
 
-const nopeca = getCaseStudyBySlug('nopeca');
-export const nopecaSource = nopeca && projectCaseSource(nopeca,
-  (query, retrievedFacts) => isNopecaQuery(query) && retrievedFacts.includes(nopeca.description));
+export const caseSources = caseStudies.map(projectCaseSource);

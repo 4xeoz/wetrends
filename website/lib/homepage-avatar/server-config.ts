@@ -2,7 +2,7 @@ import 'server-only';
 
 import { resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
 import { UUID_PATTERN } from './contract';
-import { substituteSourceBindings } from './server-substitute';
+import { isSubstituteId, substituteSourceBindings } from './server-substitute';
 
 type ProviderScope = {
   apiKey: string;
@@ -57,10 +57,12 @@ export function getAvatarConfig(): AvatarConfig | null {
   const knowledgeGroupId = process.env.HOMEPAGE_AVATAR_ANAM_KNOWLEDGE_GROUP_ID ?? '';
   if (!apiKey || ![apiKeyId, personaId].every((id) => UUID_PATTERN.test(id))) return null;
   if (![organizationId, knowledgeGroupId].every((id) => PROVIDER_NAMESPACE_PATTERN.test(id))) return null;
+  if ([apiKeyId, organizationId, personaId, knowledgeGroupId].some(isSubstituteId)) return null;
 
   try {
     const bindings: unknown = JSON.parse(process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS ?? '');
     const corpus = resolveActiveCorpus(knowledgeGroupId, bindings);
+    if (corpus && [...corpus.sourcesByDocument.keys()].some(isSubstituteId)) return null;
     return corpus ? { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId, corpus } : null;
   } catch {
     return null;

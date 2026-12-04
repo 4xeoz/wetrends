@@ -20,10 +20,9 @@ async function ask(page, call, expected) {
   assert.equal(answer, result.facts);
   assert.equal(result.correlationId, call.correlationId);
   assert.equal(result.toolCallId, `tool-${call.correlationId}`);
-  const evidence = Array.isArray(result.evidence) ? result.evidence : [result.evidence];
-  assert.equal(evidence.length, 1);
-  assert.equal(evidence[0].sourceId, expected.sourceId);
-  assert.match(evidence[0].sourceRevision, /^[a-f0-9]{64}$/);
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].sourceId, expected.sourceId);
+  assert.match(result.evidence[0].sourceRevision, /^[a-f0-9]{64}$/);
   assert.deepEqual(result.cards.map((card) => card.sourceId), [expected.sourceId]);
   return answer;
 }

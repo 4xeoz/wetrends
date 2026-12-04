@@ -96,6 +96,8 @@ async function main() {
     assert.equal(bothResources.match(/Nopeca is a published/g)?.length, 1);
     assert.match(bothResources, /custom websites, e-commerce and Next\.js applications/);
     assert.equal(await clipboard.getByRole('link', { name: /Nopeca/ }).getAttribute('href'), '/case-studies/nopeca/');
+    assert.equal(await clipboard.getByRole('link', { name: /Web Design/ }).getAttribute('href'), '/services/web-design/');
+    assert.equal(await clipboard.getByRole('link').count(), 2);
 
     assert.match(await ask({ correlationId: 'university-admissions', query: admissionsQuery }), noMatch);
     await clipboard.waitFor({ state: 'hidden' });

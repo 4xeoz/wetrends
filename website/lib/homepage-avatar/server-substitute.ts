@@ -1,36 +1,32 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { nopecaSource } from './case-sources';
-import { eventAndPhotoshootSearchFixtures } from './event-and-photoshoot-search-fixtures';
-import { eventAndPhotoshootSources } from './event-and-photoshoot-sources';
-import { initialResource } from './initial-resource';
+import { approvedSources } from './approved-sources';
 import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
+import { getSubstituteSearchFixtures } from './substitute-search-fixtures';
 
 type SessionFixture = { stopTime?: string; readsAfterStop: number };
 const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
 const listReads = new WeakMap<AvatarAttempt, number>();
+const SUBSTITUTE_ID_PREFIX = 'aaaaaaaa-0000-4000-8000-';
 
-const WEB_DESIGN_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000005';
-const NOPECA_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000006';
-const shootFixtures = eventAndPhotoshootSources.map((source, index) => ({
-  source,
-  documentId: `aaaaaaaa-0000-4000-8000-00000000000${index + 7}`,
-}));
+function substituteDocumentId(sourceId: string) {
+  const suffix = createHash('sha256').update(sourceId).digest('hex').slice(0, 12);
+  return `${SUBSTITUTE_ID_PREFIX}${suffix}`;
+}
+
+export function isSubstituteId(id: string) {
+  return id.toLowerCase().startsWith(SUBSTITUTE_ID_PREFIX);
+}
 
 export function substituteSourceBindings(): ActiveSourceBinding[] {
-  return [
-    { sourceId: initialResource.id, documentId: WEB_DESIGN_DOCUMENT_ID, sourceRevision: initialResource.revision },
-    ...(nopecaSource ? [{
-      sourceId: nopecaSource.id,
-      documentId: NOPECA_DOCUMENT_ID,
-      sourceRevision: nopecaSource.revision,
-    }] : []),
-    ...shootFixtures.map(({ source, documentId }) => ({
-      sourceId: source.id, documentId, sourceRevision: source.revision,
-    })),
-  ];
+  return approvedSources.map(({ id, revision }) => ({
+    sourceId: id,
+    documentId: substituteDocumentId(id),
+    sourceRevision: revision,
+  }));
 }
 
 export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
@@ -102,60 +98,43 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
     const { query, limit } = await request.json();
     if (typeof query !== 'string' || limit !== 9) return Response.json({}, { status: 400 });
-    const shoot = eventAndPhotoshootSearchFixtures.find((fixture) => fixture.query.test(query));
-    if (shoot) {
-      const binding = shootFixtures.find(({ source }) => source.id === shoot.sourceId);
-      if (!binding) return Response.json([]);
-      return Response.json([{
-        documentId: binding.documentId,
-        content: binding.source.factPassages.filter((passage) => shoot.passage.test(passage)).join('\n\n'),
-      }]);
-    }
-    const webDesignHit = {
-      documentId: WEB_DESIGN_DOCUMENT_ID,
-      filename: 'service-web-design.md',
-      content: 'Conversion-focused web design and development for London, Surrey and UK businesses, including custom websites, e-commerce and Next.js applications.',
-      score: 0.87,
-      chunkIndex: 0,
-      metadata: {},
-    };
-    if (/\b(education|educational|nopeca|schools?|universit(?:y|ies)|admissions?)\b/i.test(query)) {
-      // Semantic search can rank a broad education case for a narrower unsupported query.
-      const nopecaHit = {
-        documentId: NOPECA_DOCUMENT_ID,
-        filename: 'case-nopeca.md',
-        content: [
-          'Nopeca is a published WeTrends case study in Education. The service was Web Design.',
-          "WeTrends redesigned and built Nopeca's digital presence around a clear objective: help parents understand the offer, find relevant information and take the next step with confidence.",
-        ].join('\n'),
-        score: 0.91,
+    const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }, index) => {
+      const source = approvedSources.find(({ id }) => id === sourceId);
+      const content = source?.factPassages.filter((fact) => passage.test(fact)).join('\n\n');
+      return content ? [{
+        documentId: substituteDocumentId(sourceId),
+        content,
+        score: 0.91 - index * 0.025,
         chunkIndex: 0,
-        metadata: {},
-      };
+      }] : [];
+    });
+
+    const nopecaHit = results.find(({ documentId }) => documentId === substituteDocumentId('case:nopeca'));
+    if (clipboardFixture && nopecaHit) {
       const session = observedSessions.get(attempt);
-      if (clipboardFixture && session && /\bbefore this session ends\b/i.test(query)) {
+      if (session && /\bbefore this session ends\b/i.test(query)) {
         session.stopTime = new Date().toISOString();
         session.readsAfterStop = 1;
       }
-      if (clipboardFixture && /\beducation clients\b/i.test(query)) {
-        return Response.json([nopecaHit, { ...nopecaHit, chunkIndex: 1 }, webDesignHit]);
+      if (/\beducation clients\b/i.test(query)) {
+        const remaining = results.filter(({ documentId }) => documentId !== nopecaHit.documentId);
+        return Response.json([nopecaHit, { ...nopecaHit, chunkIndex: 1 }, ...remaining]);
       }
-      if (clipboardFixture && /\beducation draft\b/i.test(query)) {
+      if (/\beducation draft\b/i.test(query)) {
         return Response.json([{ ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099' }]);
       }
-      if (clipboardFixture && /\bnew education results\b/i.test(query)) {
+      if (/\bnew education results\b/i.test(query)) {
         return Response.json([{ ...nopecaHit, content: 'Nopeca doubled acceptance rates the first week after launch.' }]);
       }
-      if (clipboardFixture && /\beducation team\b/i.test(query)) {
+      if (/\beducation team\b/i.test(query)) {
         return Response.json([
           { ...nopecaHit, documentId: 'malformed-document-id', score: 0.99 },
           { ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099', score: 0.96 },
           nopecaHit,
         ]);
       }
-      return Response.json([nopecaHit]);
     }
-    return Response.json([webDesignHit]);
+    return Response.json(results);
   }
 
   return Response.json({}, { status: 404 });
