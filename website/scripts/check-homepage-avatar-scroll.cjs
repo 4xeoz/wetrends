@@ -243,22 +243,30 @@ async function idleScroll(browser) {
 }
 
 async function welcomeAndTravel(browser) {
-  const { page, notice, guide } = await openHomepage(browser, {
+  const { page, notice, guide, start } = await openHomepage(browser, {
     viewport: { width: 1440, height: 1400 }, reducedMotion: 'no-preference',
   });
   await notice.getByRole('button', { name: 'Decline' }).click();
   await settleScroll(page);
-  const hero = await guide.boundingBox();
-  assert.ok(hero.width > 600, `Guide should first show at full Hero size: ${hero.width}px`);
+  const frame = guide.locator('img');
+  const hero = await frame.boundingBox();
+  assert.ok(hero.height > hero.width, 'The guide opens in a portrait frame');
 
-  const widths = [];
+  const sizes = [];
   for (const top of [240, 480, 240]) {
     await page.evaluate((position) => window.scrollTo({ top: position, behavior: 'instant' }), top);
     await settleScroll(page);
-    widths.push((await guide.boundingBox()).width);
+    sizes.push(await frame.boundingBox());
   }
-  assert.ok(hero.width > widths[0] && widths[0] > widths[1] && widths[1] > 320, String(widths));
-  assert.equal(widths[0], widths[2], 'Reversing the scroll restores the previous size');
+  await scrollToServices(page);
+  await expectCorner(guide, start);
+  const corner = await frame.boundingBox();
+  for (const dimension of ['width', 'height']) {
+    assert.ok(hero[dimension] > sizes[0][dimension] && sizes[0][dimension] > sizes[1][dimension]
+      && sizes[1][dimension] > corner[dimension], `The frame gets smaller in ${dimension} as it floats to the corner`);
+    assert.equal(sizes[0][dimension], sizes[2][dimension], 'Reversing the scroll restores the previous size');
+  }
+  assert.ok(corner.width > corner.height, 'The floating guide keeps a compact landscape frame');
   await page.close();
   console.log('PASS the Avatar opens at Hero size and scales in both scroll directions');
 }
