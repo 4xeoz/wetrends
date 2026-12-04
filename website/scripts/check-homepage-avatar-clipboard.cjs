@@ -188,7 +188,7 @@ function installClipboardSubstitute() {
       const cards = result.cards.reverse().map((card) => ({ ...card, href: `${card.href}&reissued=1` }));
       return Response.json({ ...result, cards });
     }
-    if (correlationId !== 'held-older-turn' && toolCallId !== 'held-open-refresh') return fetch(url, options);
+    if (correlationId !== 'held-older-turn' && !toolCallId.startsWith('held-open-refresh')) return fetch(url, options);
 
     // Deliver the real route result late, even though the homepage cancels its fetch.
     const response = await fetch(url, { ...options, signal: undefined });
@@ -203,12 +203,12 @@ function installClipboardSubstitute() {
     async start() {
       callbacks.onSessionId(sessionId);
       callbacks.onReady(sessionId);
-      const tool = (call) => callbacks.findPublicResources({
+      const tool = ({ timestampUserAction, ...call }) => callbacks.findPublicResources({
         sessionId,
         toolCallId: `tool-${call.correlationId}`,
         candidateResourceIds: ['case:nopeca'],
         ...call,
-      });
+      }, timestampUserAction);
       window.clipboardJourney = {
         turn: callbacks.onUserTurn,
         tool,
@@ -219,12 +219,14 @@ function installClipboardSubstitute() {
       };
     },
     getSessionId: () => sessionId,
-    sendUserMessage() {},
+    sendUserMessage() {
+      window.clipboardJourney.typedTimestamp = new Date(Date.now()).toISOString().slice(0, -1);
+    },
     async stop() {},
   });
 }
 
-async function checkTypedQuestionSupersedesSpeech(browser) {
+async function checkTypedQuestionResources(browser) {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   try {
     await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -247,28 +249,79 @@ async function checkTypedQuestionSupersedesSpeech(browser) {
     await page.waitForFunction(() => window.clipboardJourney.heldResult?.toolCallId === 'held-open-refresh');
 
     const input = guide.getByRole('textbox', { name: 'Type a question' });
-    await input.fill('What about a university admissions website?');
-    await input.press('Enter');
+    const noMatch = /No approved information.*Say what is missing.*enquiry route/;
+    const staleSearch = /Discard this search.*current question/;
+    const educationId = 'external::aaaaaaaa-0000-4000-8000-000000000001';
+    const admissionsId = 'external::aaaaaaaa-0000-4000-8000-000000000002';
+    const conflictingId = 'external::aaaaaaaa-0000-4000-8000-000000000003';
+    const submit = async (question) => {
+      await input.fill(question);
+      await input.press('Enter');
+      return page.evaluate(() => window.clipboardJourney.typedTimestamp);
+    };
+    const tool = (call) => page.evaluate((request) => window.clipboardJourney.tool(request), call);
+    const educationTime = await submit(query);
     await clipboard.waitFor({ state: 'hidden', timeout: 3_000 });
     assert.match(await page.evaluate(() => {
       window.clipboardJourney.release();
       return window.clipboardJourney.refresh;
-    }), /Discard this search.*current question/);
+    }), staleSearch);
 
     const lateSpeech = await page.evaluate((query) => {
       window.clipboardJourney.turn('late-user-transcript', 'user-message');
       return window.clipboardJourney.tool({ correlationId: 'late-user-transcript', query });
     }, query);
-    assert.match(lateSpeech, /Discard this search.*current question/);
+    assert.match(lateSpeech, staleSearch);
+    assert.equal(await clipboard.count(), 0);
+
+    const education = { correlationId: educationId, query, timestampUserAction: educationTime };
+    assert.match(await tool({ ...education, timestampUserAction: undefined }), noMatch);
+    assert.match(await tool({ ...education, timestampUserAction: `${educationTime}+00:00` }), noMatch);
+    assert.match(await tool({ ...education, sessionId: 'aaaaaaaa-0000-4000-8000-000000000001' }), staleSearch);
+    assert.match(await tool(education), /Nopeca.*help parents understand the offer/s);
+    const nopeca = clipboard.getByRole('link', { name: /Nopeca/ });
+    const href = await nopeca.getAttribute('href');
+    assert.equal(new URL(href, origin).searchParams.get('sourceId'), 'case:nopeca');
+    const destination = await page.request.get(new URL(href, origin).href, { maxRedirects: 0 });
+    assert.equal(destination.headers().location, '/case-studies/nopeca/');
+    assert.match(await tool({ ...education, correlationId: conflictingId }), staleSearch);
+    assert.equal(await nopeca.isVisible(), true);
+
+    await page.evaluate((call) => {
+      window.clipboardJourney.refresh = window.clipboardJourney.tool({ ...call, toolCallId: 'held-open-refresh-typed' });
+    }, education);
+    await page.waitForFunction(() => window.clipboardJourney.heldResult?.toolCallId === 'held-open-refresh-typed');
+    const admissionsQuery = 'What about an example of a university admissions website?';
+    const admissionsTime = await submit(admissionsQuery);
+    await clipboard.waitFor({ state: 'hidden' });
+    assert.match(await tool({ correlationId: admissionsId, query: admissionsQuery, timestampUserAction: admissionsTime }), noMatch);
+    assert.match(await tool({ ...education, toolCallId: 'late-typed-education' }), staleSearch);
     assert.equal(await clipboard.count(), 0);
 
     assert.match(await say('new-spoken-education'), /Nopeca/);
-    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    await nopeca.waitFor();
+    assert.match(await page.evaluate(() => {
+      window.clipboardJourney.release();
+      return window.clipboardJourney.refresh;
+    }), staleSearch);
+    assert.equal(await nopeca.isVisible(), true, 'A delayed typed result preserves the current spoken result');
+
+    // Send two questions in one clock tick. A result could belong to either question.
+    await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now;
+    });
+    const firstTime = await submit(query);
+    const secondTime = await submit(admissionsQuery);
+    assert.equal(firstTime, secondTime);
+    const sameTimeDifferentId = 'external::aaaaaaaa-0000-4000-8000-000000000004';
+    assert.match(await tool({ correlationId: sameTimeDifferentId, query, timestampUserAction: firstTime }), staleSearch);
+    assert.equal(await clipboard.count(), 0);
     await guide.getByRole('button', { name: 'Close voice guide' }).click();
   } finally {
     await page.close();
   }
-  console.log('PASS a typed question clears earlier speech cards and rejects late results before the next spoken question');
+  console.log('PASS typed Clipboard resolves case:nopeca, clears on unsupported follow-up, and rejects late speech, typed and ambiguous results');
 }
 
 async function checkMobileKeyboard(browser) {
@@ -411,7 +464,7 @@ async function main() {
 
   try {
     if (process.argv.includes('--typed')) {
-      await checkTypedQuestionSupersedesSpeech(browser);
+      await checkTypedQuestionResources(browser);
       return;
     }
     if (process.argv.includes('--hero')) {
@@ -424,7 +477,7 @@ async function main() {
     }
     await checkHeroClipboardExpansion(browser);
     await checkDockWithOpenClipboard(browser);
-    await checkTypedQuestionSupersedesSpeech(browser);
+    await checkTypedQuestionResources(browser);
     await checkMobileKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;

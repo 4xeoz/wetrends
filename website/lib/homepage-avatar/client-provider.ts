@@ -14,7 +14,7 @@ export type AvatarProviderCallbacks = {
   onCaption(event: MessageStreamEvent): void;
   onVisitorActivity?(speaking: boolean): void;
   onGuideAudio?(stream: MediaStream): void;
-  findPublicResources(call: ResourceToolCall): Promise<string>;
+  findPublicResources(call: ResourceToolCall, timestampUserAction?: string): Promise<string>;
 };
 
 export type AvatarProvider = {
@@ -142,7 +142,7 @@ export async function createAvatarProvider(session: AvatarSession, callbacks: Av
         correlationId: event.userActionCorrelationId,
         query: args.query,
         candidateResourceIds,
-      });
+      }, event.timestampUserAction);
     },
   });
 

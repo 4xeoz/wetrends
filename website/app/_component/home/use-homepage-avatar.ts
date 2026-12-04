@@ -18,6 +18,8 @@ const CORPUS_CHECK_INTERVAL_MS = 1_000;
 const CORPUS_CHECK_TIMEOUT_MS = 3_000;
 const CLOSE_NOTICE_TIMEOUT_MS = 12_000;
 const CLOSE_RETRY_DELAYS_MS = [250, 750] as const;
+const MAX_TYPED_SEND_WINDOW_MS = 10;
+const TYPED_CORRELATION_PREFIX = 'external::';
 
 type CloseNotice = {
   sessionId?: string;
@@ -61,7 +63,16 @@ function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState
     result.cards.some((card) => !dismissal.sourceIds.has(card.sourceId)));
 }
 
-type AvatarTurn = { source: 'speech'; id: string } | { source: 'typed' };
+type AvatarTurn = { source: 'speech'; id: string } | {
+  source: 'typed'; sendWindow?: { startedAt: number; finishedAt: number }; id?: string;
+};
+
+function typedActionTime(value: string | undefined) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z?$/.test(value)) return;
+  const utc = value.endsWith('Z') ? value : `${value}Z`;
+  const time = Date.parse(utc);
+  if (Number.isFinite(time) && new Date(time).toISOString() === utc) return time;
+}
 
 type Attempt = {
   video: HTMLVideoElement;
@@ -76,6 +87,7 @@ type Attempt = {
   connectionTimer?: number;
   corpusTimer?: number;
   turn?: AvatarTurn;
+  lastTypedSendAt: number;
   seenTurns: Set<string>;
   toolCalls: Set<string>;
   toolRequest?: AbortController;
@@ -259,13 +271,20 @@ export function useHomepageAvatar() {
     const attempt = active.current;
     const text = draft.trim();
     if (!attempt?.ready || !attempt.provider || !text) return;
+    // Anam 4.30.1 stamps the typed action inside this synchronous send.
+    const startedAt = Date.now();
     try {
       attempt.provider.sendUserMessage(text);
     } catch {
       setTextSendFailed(true);
       return;
     }
-    beginTurn(attempt, { source: 'typed' });
+    const finishedAt = Date.now();
+    // A stalled send, clock rollback or repeated millisecond cannot identify one turn.
+    const sendWindow = startedAt > attempt.lastTypedSendAt && finishedAt >= startedAt &&
+      finishedAt - startedAt <= MAX_TYPED_SEND_WINDOW_MS ? { startedAt, finishedAt } : undefined;
+    attempt.lastTypedSendAt = Math.max(attempt.lastTypedSendAt, startedAt, finishedAt);
+    beginTurn(attempt, { source: 'typed', sendWindow });
     setDraft('');
     setTextSendFailed(false);
     setCaption({ speaker: 'You', text });
@@ -293,6 +312,7 @@ export function useHomepageAvatar() {
       idle: createAvatarIdleMonitor(() => {
         if (active.current === attempt) finish('idle');
       }),
+      lastTypedSendAt: -Infinity,
       seenTurns: new Set(),
       toolCalls: new Set(),
     };
@@ -394,7 +414,7 @@ export function useHomepageAvatar() {
           if (isCurrent()) attempt.idle.useGuideAudio(stream);
         },
         onUserTurn(id, source = 'speech-start') {
-          if (!isCurrent() || !attempt.ready) return;
+          if (!isCurrent() || !attempt.ready || id.startsWith(TYPED_CORRELATION_PREFIX)) return;
           const knownId = id !== 'unknown' && EVENT_ID_PATTERN.test(id);
           // Text events may arrive after a later speech start. Use their ID only as a fallback.
           if (source === 'user-message' && (attempt.turn || !knownId)) return;
@@ -404,11 +424,25 @@ export function useHomepageAvatar() {
           }
           beginTurn(attempt, knownId ? { source: 'speech', id } : undefined);
         },
-        async findPublicResources(call) {
-          const isCurrentTurn = () => isCurrent() && attempt.ready && attempt.turn?.source === 'speech' &&
-            attempt.turn.id === call.correlationId && call.sessionId === attempt.sessionId &&
+        async findPublicResources(call, timestampUserAction) {
+          const turn = attempt.turn;
+          const isCurrentTurn = () => isCurrent() && attempt.ready && attempt.turn === turn &&
+            call.sessionId === attempt.sessionId &&
             attempt.provider?.getSessionId() === call.sessionId;
-          if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
+          if (!turn || !isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
+          if (turn.source === 'typed') {
+            if (!call.correlationId.startsWith(TYPED_CORRELATION_PREFIX) ||
+              !UUID_PATTERN.test(call.correlationId.slice(TYPED_CORRELATION_PREFIX.length))) return STALE_RESOURCE_RESULT;
+            const actionTime = typedActionTime(timestampUserAction);
+            if (actionTime === undefined) return NO_RESOURCE_FACTS;
+            const { sendWindow } = turn;
+            if (!sendWindow || actionTime < sendWindow.startedAt || actionTime > sendWindow.finishedAt ||
+              (turn.id ? turn.id !== call.correlationId : attempt.seenTurns.has(call.correlationId))) return STALE_RESOURCE_RESULT;
+            turn.id = call.correlationId;
+            attempt.seenTurns.add(call.correlationId);
+          } else if (turn.id !== call.correlationId) {
+            return STALE_RESOURCE_RESULT;
+          }
           attempt.toolCalls.add(call.toolCallId);
           attempt.toolRequest?.abort();
           // Keep settled cards visible while the current turn gets another verified result.
