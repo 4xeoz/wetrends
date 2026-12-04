@@ -4,13 +4,39 @@ const { chromium } = require('playwright');
 const origin = process.env.HOMEPAGE_AVATAR_TEST_ORIGIN;
 assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 
+async function scrollToServices(page) {
+  await page.locator('#subhero').evaluate((element) => {
+    window.scrollTo({ top: element.offsetTop + innerHeight / 2, behavior: 'instant' });
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
+async function expectCornerClipboard(page, guide, clipboard, close, placement) {
+  await clipboard.waitFor({ state: 'visible' });
+  const [avatar, panel, viewport] = await Promise.all([
+    guide.boundingBox(),
+    clipboard.boundingBox(),
+    page.evaluate(() => ({ width: document.documentElement.clientWidth, height: innerHeight })),
+  ]);
+  assert.ok(viewport.width - (avatar.x + avatar.width) < 26, 'Avatar should be near the right edge');
+  assert.ok(viewport.height - (avatar.y + avatar.height) < 32, 'Avatar should be near the bottom edge');
+  assert.ok(placement === 'left' ? panel.x + panel.width <= avatar.x : panel.y + panel.height <= avatar.y,
+    `Clipboard should be ${placement === 'left' ? 'to the left of' : 'above'} the corner Avatar: ${JSON.stringify({ avatar, panel })}`);
+  assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= viewport.width && panel.y + panel.height <= viewport.height,
+    `Clipboard should fit in the viewport: ${JSON.stringify({ panel, viewport })}`);
+  assert.equal(await close.evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return document.activeElement === button && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), true, 'Voice controls stay focused and reachable when Clipboard opens');
+}
+
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
   });
 
   try {
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;
     let resourceRequests = 0;
     page.on('request', (request) => {
@@ -92,6 +118,14 @@ async function main() {
     await openCard(/Nopeca/, '/case-studies/nopeca/');
     assert.equal(await clipboard.getByRole('link').count(), 1);
 
+    const close = guide.getByRole('button', { name: 'Close voice guide' });
+    await close.focus();
+    const beforeScroll = resourceRequests;
+    await scrollToServices(page);
+    await expectCornerClipboard(page, guide, clipboard, close, 'left');
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
+    assert.equal(resourceRequests, beforeScroll, 'Scrolling reuses the cards already fetched in the Hero');
+
     const bothResources = await ask({
       correlationId: 'education-and-web-design',
       query: 'Do you design websites for education clients, and what web design services do you offer?',
@@ -103,6 +137,7 @@ async function main() {
     await openCard(/Nopeca/, '/case-studies/nopeca/');
     await openCard(/Web Design/, '/services/web-design/');
     assert.equal(await clipboard.getByRole('link').count(), 2);
+    await expectCornerClipboard(page, guide, clipboard, close, 'left');
 
     assert.match(await ask({ correlationId: 'university-admissions', query: admissionsQuery }), noMatch);
     await clipboard.waitFor({ state: 'hidden' });
@@ -166,6 +201,16 @@ async function main() {
     }), /custom websites, e-commerce and Next\.js applications/);
     assert.equal(await clipboard.count(), 0);
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await scrollToServices(page);
+    await page.evaluate(() => window.clipboardJourney.turn('voice-only'));
+    await clipboard.waitFor({ state: 'hidden' });
+    const mobileResources = await ask({ correlationId: 'mobile-education', query: educationQuery });
+    assert.match(mobileResources, /Nopeca.*help parents understand the offer/s);
+    await expectCornerClipboard(page, guide, clipboard, close, 'above');
+    await clipboard.getByRole('link', { name: /Nopeca/ }).click({ trial: true });
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
+
     const afterProviderEnd = await ask({
       correlationId: 'ended-during-search',
       query: 'Could you show me an education website case study before this session ends?',
@@ -173,7 +218,7 @@ async function main() {
     assert.match(afterProviderEnd, noMatch);
     await clipboard.waitFor({ state: 'hidden' });
 
-    await guide.getByRole('button', { name: 'Close voice guide' }).click();
+    await close.click();
     await status.getByText('Voice conversation ended.').waitFor();
     const beforeLateEvent = resourceRequests;
     assert.match(await ask({ correlationId: 'after-close', query: educationQuery }), staleSearch);
@@ -185,7 +230,7 @@ async function main() {
     await contact.click();
     await page.waitForURL(`${origin}/#contact`);
     assert.equal(providerRequests, 0);
-    console.log('PASS homepage Clipboard relevance, late results, unapproved evidence, session identity, and existing enquiry link');
+    console.log('PASS homepage Clipboard opens left on desktop and above on mobile without moving focus, preserves Hero cards, and excludes stale or unapproved results');
   } finally {
     await browser.close();
   }
