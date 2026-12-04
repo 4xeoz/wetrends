@@ -24,6 +24,6 @@ export const serviceSources = serviceSlugs.map((slug) => {
     // Search provides semantic matching. A general service description cannot
     // evidence a portfolio match, quote, or guarantee.
     matchesQuery: (query) => !asksOnlyForUnpublishedCommitment(query) &&
-      !/\b(?:show|see|have|find|looking for)\b[^?.]*\b(?:case stud(?:y|ies)|examples?|portfolio)\b/i.test(query),
+      !/\b(?:show|see|have|find|looking for|what about)\b[^?.]*\b(?:case stud(?:y|ies)|examples?|portfolio)\b/i.test(query),
   });
 });

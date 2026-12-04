@@ -1,5 +1,5 @@
 import {
-  EVENT_ID_PATTERN, NO_RESOURCE_FACTS, PUBLIC_RESOURCES_TOOL, UUID_PATTERN,
+  EVENT_ID_PATTERN, NO_RESOURCE_FACTS, PUBLIC_RESOURCES_TOOL, STALE_RESOURCE_RESULT, UUID_PATTERN,
   type AvatarSession, type ResourceToolCall,
 } from './contract';
 
@@ -122,7 +122,8 @@ export async function createAvatarProvider(session: AvatarSession, callbacks: Av
   const unsubscribeTool = client.registerToolCallHandler(PUBLIC_RESOURCES_TOOL, {
     async onStart(event) {
       const args = event.arguments;
-      if (stopped || !ready || event.sessionId !== sessionId || event.toolType !== 'client' ||
+      if (stopped || !ready || event.sessionId !== sessionId) return STALE_RESOURCE_RESULT;
+      if (event.toolType !== 'client' ||
         !EVENT_ID_PATTERN.test(event.toolCallId) || !EVENT_ID_PATTERN.test(event.userActionCorrelationId) ||
         typeof args?.query !== 'string' || !Array.isArray(args.candidateResourceIds)) {
         return NO_RESOURCE_FACTS;

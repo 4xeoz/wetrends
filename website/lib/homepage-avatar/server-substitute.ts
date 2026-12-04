@@ -7,6 +7,9 @@ import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
 import { getSubstituteSearchFixtures } from './substitute-search-fixtures';
 
+type SessionFixture = { stopTime?: string; readsAfterStop: number };
+const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
+const listReads = new WeakMap<AvatarAttempt, number>();
 const SUBSTITUTE_ID_PREFIX = 'aaaaaaaa-0000-4000-8000-';
 
 function substituteDocumentId(sourceId: string) {
@@ -31,7 +34,19 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({}, { status: 401 });
   }
 
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
+  const listFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE;
+  const clipboardFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO === 'clipboard';
+  const providerId = listFixture === 'delayed-list' || listFixture === 'fuzzy-list'
+    ? (attempt.id.startsWith('a') ? 'b' : 'a') + attempt.id.slice(1)
+    : attempt.id;
+  const identity = {
+    id: providerId,
+    clientLabel: attempt.label,
+    personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
+    apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
+    organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
+  };
   if (pathname === '/v1/auth/session-token' && request.method === 'POST') {
     const body = await request.json();
     const expected = {
@@ -45,26 +60,80 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({ sessionToken: `substitute-only.${attempt.id}` });
   }
 
-  if (pathname === `/v1/sessions/${attempt.id}` && request.method === 'GET') {
+  if (pathname === '/v1/sessions' && request.method === 'GET') {
+    if (searchParams.get('search') !== attempt.label || searchParams.get('apiKeyId') !== attempt.apiKeyId ||
+      searchParams.get('personaId') !== attempt.personaId ||
+      searchParams.get('from') !== new Date(attempt.createdAt).toISOString()) {
+      return Response.json({}, { status: 400 });
+    }
+    const reads = (listReads.get(attempt) ?? 0) + 1;
+    listReads.set(attempt, reads);
+    const data = [];
+    if (listFixture === 'delayed-list' && reads > 1) data.push(identity);
+    if (listFixture === 'fuzzy-list') data.push({ ...identity, clientLabel: `other-${attempt.label}` });
+    return Response.json({ data, meta: { total: data.length, next: null } });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}` && request.method === 'GET') {
+    let session = observedSessions.get(attempt);
+    if (!session) {
+      session = { readsAfterStop: 0 };
+      observedSessions.set(attempt, session);
+    }
+    if (session.stopTime) session.readsAfterStop += 1;
     return Response.json({
-      id: attempt.id,
-      clientLabel: `wetrends-homepage-${attempt.id}`,
-      personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
-      apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
-      organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
-      endTime: null,
-      exitStatus: null,
+      ...identity,
+      endTime: session.readsAfterStop ? session.stopTime : null,
+      exitStatus: session.readsAfterStop > 1 ? 'CLOSED_BY_ENGINE' : null,
     });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}/stop` && request.method === 'POST') {
+    const session = observedSessions.get(attempt);
+    if (!session) return Response.json({}, { status: 409 });
+    session.stopTime ??= new Date().toISOString();
+    return Response.json({});
   }
 
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
     const { query, limit } = await request.json();
-    if (typeof query !== 'string' || limit !== 3) return Response.json({}, { status: 400 });
-    const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }) => {
+    if (typeof query !== 'string' || limit !== 9) return Response.json({}, { status: 400 });
+    const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }, index) => {
       const source = approvedSources.find(({ id }) => id === sourceId);
       const content = source?.factPassages.filter((fact) => passage.test(fact)).join('\n\n');
-      return content ? [{ documentId: substituteDocumentId(sourceId), content }] : [];
+      return content ? [{
+        documentId: substituteDocumentId(sourceId),
+        content,
+        score: 0.91 - index * 0.025,
+        chunkIndex: 0,
+      }] : [];
     });
+
+    const nopecaHit = results.find(({ documentId }) => documentId === substituteDocumentId('case:nopeca'));
+    if (clipboardFixture && nopecaHit) {
+      const session = observedSessions.get(attempt);
+      if (session && /\bbefore this session ends\b/i.test(query)) {
+        session.stopTime = new Date().toISOString();
+        session.readsAfterStop = 1;
+      }
+      if (/\beducation clients\b/i.test(query)) {
+        const remaining = results.filter(({ documentId }) => documentId !== nopecaHit.documentId);
+        return Response.json([nopecaHit, { ...nopecaHit, chunkIndex: 1 }, ...remaining]);
+      }
+      if (/\beducation draft\b/i.test(query)) {
+        return Response.json([{ ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099' }]);
+      }
+      if (/\bnew education results\b/i.test(query)) {
+        return Response.json([{ ...nopecaHit, content: 'Nopeca doubled acceptance rates the first week after launch.' }]);
+      }
+      if (/\beducation team\b/i.test(query)) {
+        return Response.json([
+          { ...nopecaHit, documentId: 'malformed-document-id', score: 0.99 },
+          { ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099', score: 0.96 },
+          nopecaHit,
+        ]);
+      }
+    }
     return Response.json(results);
   }
 

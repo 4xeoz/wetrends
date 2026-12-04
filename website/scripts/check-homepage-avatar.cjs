@@ -124,8 +124,8 @@ async function main() {
     assert.equal(educationResult.facts, educationAnswer);
     assert.equal(educationResult.correlationId, 'education-portfolio-turn');
     assert.equal(educationResult.sessionId, session.attemptId);
-    assert.equal(educationResult.evidence.sourceId, 'case:nopeca');
-    assert.match(educationResult.evidence.sourceRevision, /^[a-f0-9]{64}$/);
+    assert.deepEqual(educationResult.evidence.map(({ sourceId }) => sourceId), ['case:nopeca']);
+    assert.match(educationResult.evidence[0].sourceRevision, /^[a-f0-9]{64}$/);
     assert.deepEqual(educationResult.cards.map((card) => card.sourceId), ['case:nopeca']);
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
     const caseLink = clipboard.getByRole('link', { name: /Nopeca/ });

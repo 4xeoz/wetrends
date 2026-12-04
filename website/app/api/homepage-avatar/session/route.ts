@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
+import { avatarConnectionTimeoutMs, SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
 import { closeAvatarAttempt, getAvatarAttempt, reserveAvatarAttempt } from '@/lib/homepage-avatar/server-attempts';
 import { acceptsAvatarRequest, avatarResponse, getAvatarConfig } from '@/lib/homepage-avatar/server-config';
 import { mintAvatarToken } from '@/lib/homepage-avatar/server-provider';
+import { reconcileAvatarClose } from '@/lib/homepage-avatar/server-close';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,11 @@ const endRequest = z.object({
 
 export function GET(request: Request) {
   const config = getAvatarConfig();
-  return avatarResponse({ available: Boolean(config && acceptsAvatarRequest(request, config)) });
+  if (!config || !acceptsAvatarRequest(request, config)) return avatarResponse({ available: false });
+  return avatarResponse({
+    available: true,
+    connectionTimeoutMs: avatarConnectionTimeoutMs(process.env.HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS),
+  });
 }
 
 export async function POST(request: Request) {
@@ -55,6 +60,7 @@ export async function DELETE(request: Request) {
   const attempt = getAvatarAttempt(body.data.attemptId, config);
   if (!attempt) return avatarResponse({ error: 'unavailable' }, 404);
 
-  closeAvatarAttempt(attempt, body.data.sessionId);
-  return avatarResponse({ status: 'closing' }, 202);
+  closeAvatarAttempt(attempt);
+  const result = await reconcileAvatarClose(config, attempt, body.data.sessionId);
+  return avatarResponse(result, 202);
 }
