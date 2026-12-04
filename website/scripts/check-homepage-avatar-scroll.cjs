@@ -247,6 +247,11 @@ async function mediaFollowsScroll(browser) {
   const originalVideo = await player.elementHandle();
   const before = await player.evaluate((video) => video.currentTime);
 
+  const step = page.getByText('Step 1 of 4');
+  await scrollIntoForm(page, step);
+  await expectDocked(guide, step);
+  await expectSameFocus(close);
+
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await settleScroll(page);
   assert.ok((await guide.boundingBox()).width > 348, 'Live guide should return to the Hero');
@@ -275,7 +280,117 @@ async function mediaFollowsScroll(browser) {
   ]);
   assert.equal((await requests.close[0].response()).status(), 202);
   await page.close();
-  console.log('PASS connecting and active guide preserve focus, advancing playback, live tracks and one session across scroll and resize');
+  console.log('PASS connecting and active guide preserve focus, advancing playback, live tracks and one session across scroll, dock and resize');
+}
+
+async function scrollIntoForm(page, step) {
+  await page.locator('#contact').evaluate((section) => {
+    window.scrollTo({ top: section.getBoundingClientRect().top + scrollY - innerHeight, behavior: 'instant' });
+  });
+  while (await step.evaluate((element) => element.getBoundingClientRect().bottom > innerHeight * 0.93)) {
+    const previous = await page.evaluate(() => scrollY);
+    await page.mouse.wheel(0, 80);
+    await page.waitForFunction((top) => scrollY > top, previous, { timeout: 5_000 });
+    await settleScroll(page);
+  }
+}
+
+async function expectDocked(guide, step) {
+  const panel = await guide.boundingBox();
+  const steps = await step.evaluate((element) => {
+    const { top, left, width } = element.parentElement.getBoundingClientRect();
+    return { top, left, width };
+  });
+  assert.ok(Math.abs(panel.x - steps.left) < 2, `Guide aligns with the enquiry steps: ${JSON.stringify({ panel, steps })}`);
+  assert.ok(Math.abs(panel.width - steps.width) < 2, `Guide fits the enquiry card width: ${JSON.stringify({ panel, steps })}`);
+  const gap = steps.top - panel.y - panel.height;
+  assert.ok(gap >= 0 && gap <= 28, `Guide sits immediately above the enquiry steps: ${gap}px`);
+}
+
+async function idleDocksAboveSteps(browser) {
+  for (const mobile of [false, true]) {
+    const { page, guide, start, requests } = await openHomepage(browser, {
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+    const step = page.getByText('Step 1 of 4');
+    await start.focus();
+    await scrollIntoForm(page, step);
+    await expectDocked(guide, step);
+    await expectSameFocus(start);
+    await start.click({ trial: true });
+    assert.equal(requests.start.length, 0);
+    assert.equal(await page.evaluate(() => window.avatarScroll.microphoneTracks.length), 0);
+    await page.close();
+  }
+  console.log('PASS the idle voice guide docks above the enquiry steps on desktop and mobile without requesting the microphone');
+}
+
+async function liveDockPreservesForm(browser) {
+  const { page, notice, guide, start, requests } = await openHomepage(browser, {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  await notice.getByRole('button', { name: 'Decline' }).click();
+  await page.evaluate(() => { window.avatarScroll.connectionHeld = true; });
+  await start.click();
+  await page.waitForFunction(() => window.avatarScroll.connections.length === 1);
+  const cancel = guide.getByRole('button', { name: 'Cancel voice guide' });
+  await scrollToServices(page);
+  await expectCorner(guide, cancel);
+  const firstStep = page.getByText('Step 1 of 4');
+  await scrollIntoForm(page, firstStep);
+  await expectDocked(guide, firstStep);
+  await cancel.click({ trial: true });
+  await expectSameFocus(cancel);
+
+  await page.evaluate(() => window.avatarScroll.finishConnecting());
+  await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
+  const player = guide.locator('video');
+  const originalVideo = await player.elementHandle();
+  const initialTime = await player.evaluate((video) => video.currentTime);
+  const name = page.getByPlaceholder('John Smith');
+  const next = page.getByRole('button', { name: 'Continue' });
+  await name.click();
+  await name.fill('Local Browser Check');
+  await next.click();
+  const secondStep = page.getByText('Step 2 of 4');
+  await secondStep.waitFor();
+  const email = page.locator('input[type="email"]');
+  await email.click();
+  await email.fill('local-browser@example.test');
+
+  const contactScroll = await page.evaluate(() => scrollY);
+  await scrollToServices(page);
+  await expectCorner(guide, guide.getByRole('button', { name: 'Close voice guide' }));
+  await expectSameFocus(email);
+  await scrollIntoForm(page, secondStep);
+  await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), contactScroll);
+  await settleScroll(page);
+  await expectDocked(guide, secondStep);
+  await expectSameFocus(email);
+  assert.equal(await email.inputValue(), 'local-browser@example.test');
+  await next.click({ trial: true });
+  const back = page.locator('#contact form').getByRole('button', { name: '', exact: true });
+  await back.click();
+  assert.equal(await name.inputValue(), 'Local Browser Check');
+
+  await page.waitForFunction((time) => window.avatarScroll.connections[0].video.currentTime > time, initialTime);
+  assert.equal(await player.evaluate((video, original) => video === original && !video.paused, originalVideo), true);
+  assert.deepEqual(await player.evaluate((video) => video.srcObject.getTracks().map((track) => [track.kind, track.readyState]).sort()), [
+    ['audio', 'live'], ['video', 'live'],
+  ]);
+  assert.equal(await page.evaluate(() => window.avatarScroll.microphoneTracks.length), 1);
+  assert.equal(requests.start.length, 1);
+  const session = await (await requests.start[0].response()).json();
+  await guide.getByRole('button', { name: 'Close voice guide' }).click();
+  await guide.getByRole('status').getByText('Voice conversation ended.').waitFor();
+  assert.deepEqual(requests.close.map((request) => request.postDataJSON()), [
+    { attemptId: session.attemptId, sessionId: session.attemptId },
+  ]);
+  assert.equal((await requests.close[0].response()).status(), 202);
+  await page.close();
+  console.log('PASS mobile connection and live playback dock through one session while the enquiry keeps its step, input and focus');
 }
 
 async function main() {
@@ -284,10 +399,14 @@ async function main() {
   });
 
   try {
-    await idleScroll(browser);
-    await welcomeAndTravel(browser);
-    await cancelFromCorner(browser);
-    await mediaFollowsScroll(browser);
+    if (!process.argv.includes('--contact')) {
+      await idleScroll(browser);
+      await welcomeAndTravel(browser);
+      await cancelFromCorner(browser);
+      await mediaFollowsScroll(browser);
+    }
+    await idleDocksAboveSteps(browser);
+    await liveDockPreservesForm(browser);
   } finally {
     await browser.close();
   }
