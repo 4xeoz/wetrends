@@ -489,7 +489,39 @@ async function checkMobileComposerKeyboard(browser) {
   for (const placement of ['hero', 'corner', 'contact']) {
     await checkComposerAtPlacement(browser, placement);
   }
+  await checkShortContactPrivacyChoice(browser);
   console.log('PASS the mobile composer keyboard preserves controls, draft and focus in Hero, corner and contact, and opens only current cards when there is room');
+}
+
+async function checkShortContactPrivacyChoice(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 600, height: 450 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  try {
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(installClipboardSubstitute);
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+    const close = guide.getByRole('button', { name: 'Close voice guide' });
+    await close.waitFor();
+    await page.locator('#homepage-avatar-contact-slot').evaluate(async (slot) => {
+      window.scrollBy({ top: slot.getBoundingClientRect().top - 260, behavior: 'instant' });
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await guide.getAttribute('data-avatar-placement'), 'contact');
+    const privacy = await page.getByRole('button', { name: 'Privacy choices' }).boundingBox();
+    for (const control of [guide.getByRole('textbox'), guide.getByRole('button', { name: 'Send', exact: true }), close]) {
+      const bounds = await control.boundingBox();
+      assert.ok(bounds.x + bounds.width <= privacy.x || bounds.x >= privacy.x + privacy.width ||
+        bounds.y + bounds.height <= privacy.y || bounds.y >= privacy.y + privacy.height,
+      `${control} stays clear of Privacy choices on a short 600px-wide screen: ${JSON.stringify({ bounds, privacy })}`);
+    }
+    await close.click();
+  } finally {
+    await page.close();
+  }
 }
 
 async function checkComposerAtPlacement(browser, placement) {
@@ -513,25 +545,15 @@ async function checkComposerAtPlacement(browser, placement) {
     if (placement === 'corner') await scrollToServices(page);
     if (placement === 'contact') {
       await page.locator('#homepage-avatar-contact-slot').evaluate((slot) => {
-        window.scrollBy({ top: slot.getBoundingClientRect().top - 125, behavior: 'instant' });
+        window.scrollBy({ top: slot.getBoundingClientRect().top - 205, behavior: 'instant' });
       });
     }
     await guide.locator('video').waitFor();
     const player = await guide.locator('video').elementHandle();
     await composer.fill('My unfinished question');
     assert.equal(await guide.getAttribute('data-avatar-placement'), placement);
-    const openKeyboard = () => composer.evaluate(async (field, position) => {
-      const inset = 300;
-      if (position !== 'corner') {
-        // Reproduce the browser scrolling an inline focused field clear of the bottom edge.
-        const delta = field.getBoundingClientRect().bottom - (innerHeight - 70);
-        if (delta > 0) window.scrollBy({ top: delta, behavior: 'instant' });
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      }
-      const { bottom } = field.getBoundingClientRect();
-      const offsetTop = position === 'corner' ? 0 : Math.min(inset, Math.max(0, bottom + 12 - (innerHeight - inset)));
-      window.setTestKeyboard(inset, offsetTop);
-    }, placement);
+    // Mobile browsers can resize the visual viewport before they pan to the focused input.
+    const openKeyboard = () => page.evaluate(() => window.setTestKeyboard(300));
     const closeKeyboard = () => page.evaluate(() => window.setTestKeyboard(0));
     const ask = (correlationId, query, candidateResourceIds) => page.evaluate((call) =>
       window.clipboardJourney.ask(call), { correlationId, query, candidateResourceIds });
@@ -545,16 +567,24 @@ async function checkComposerAtPlacement(browser, placement) {
     await notice.waitFor({ timeout: 3_000 });
     assert.equal(await clipboard.count(), 0, `Clipboard waits for available space in ${placement}`);
     assert.equal(await show.count(), 0);
-    for (const control of [composer, send, close, notice]) {
-      const bounds = await control.evaluate((element) => {
-        const { x, y, width, height, bottom } = element.getBoundingClientRect();
-        const { offsetTop, height: viewportHeight } = window.visualViewport;
-        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
-        return { y, bottom, top: offsetTop, limit: offsetTop + viewportHeight, hit: element.contains(hit) };
-      });
-      assert.ok(bounds.y >= bounds.top && bounds.bottom <= bounds.limit && bounds.hit,
-        `${control} stays reachable while editing in ${placement}: ${JSON.stringify(bounds)}`);
+    const assertReachable = async () => {
+      for (const control of [composer, send, close, notice]) {
+        const bounds = await control.evaluate((element) => {
+          const { x, y, width, height, bottom } = element.getBoundingClientRect();
+          const { offsetTop, height: viewportHeight } = window.visualViewport;
+          const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+          return { y, bottom, top: offsetTop, limit: offsetTop + viewportHeight, hit: element.contains(hit) };
+        });
+        assert.ok(bounds.y >= bounds.top && bounds.bottom <= bounds.limit && bounds.hit,
+          `${control} stays reachable while editing in ${placement}: ${JSON.stringify(bounds)}`);
+      }
+    };
+    await assertReachable();
+    if (placement !== 'corner') {
+      await page.evaluate(() => window.setTestKeyboard(300, 60));
+      await assertReachable();
     }
+    assert.equal(await guide.getAttribute('data-avatar-placement'), placement);
     await closeKeyboard();
     await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
     await notice.waitFor({ state: 'hidden' });

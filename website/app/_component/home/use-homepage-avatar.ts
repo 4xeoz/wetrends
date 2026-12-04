@@ -58,7 +58,9 @@ type Caption = {
   utteranceId?: string;
 };
 
-type CaptionTurn = { source: 'greeting' | 'typed'; correlationId?: string } | {
+type TypedSendWindow = { startedAt: number; finishedAt: number };
+type TypedCaptionTurn = { source: 'typed'; correlationId?: string; sendWindow?: TypedSendWindow };
+type CaptionTurn = { source: 'greeting' } | TypedCaptionTurn | {
   source: 'speech';
   correlationId?: string;
   visitorCaptionSeen: boolean;
@@ -74,7 +76,7 @@ function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState
 }
 
 type AvatarTurn = { source: 'speech'; id: string } | {
-  source: 'typed'; question: string; sendWindow?: { startedAt: number; finishedAt: number };
+  source: 'typed'; question: string; sendWindow?: TypedSendWindow;
   id?: string; replyTimer?: number;
 };
 
@@ -110,7 +112,8 @@ type Attempt = {
   lastTypedSendAt: number;
   seenTurns: Set<string>;
   captionTurn: CaptionTurn;
-  hasSupersededUnboundTyped: boolean;
+  supersededUnboundTyped: Set<TypedCaptionTurn>;
+  hasSupersededUnboundSpeech: boolean;
   captionCorrelations: Map<string, CaptionTurn>;
   captionMessages: Map<string, CaptionMessage>;
   toolCalls: Set<string>;
@@ -123,9 +126,14 @@ function captionCorrelation(id?: string) {
 
 function beginCaptionTurn(attempt: Attempt, turn: CaptionTurn) {
   const previous = attempt.captionTurn;
-  if (previous.source === 'typed' && !previous.correlationId) attempt.hasSupersededUnboundTyped = true;
+  if (previous.source === 'typed' && !previous.correlationId) attempt.supersededUnboundTyped.add(previous);
+  if (previous.source === 'speech' && !previous.correlationId) attempt.hasSupersededUnboundSpeech = true;
   attempt.captionTurn = turn;
-  if (turn.correlationId) attempt.captionCorrelations.set(turn.correlationId, turn);
+  if (turn.source !== 'greeting' && turn.correlationId) attempt.captionCorrelations.set(turn.correlationId, turn);
+}
+
+function matchesTypedSend(sendWindow: TypedSendWindow | undefined, actionTime: number) {
+  return sendWindow !== undefined && actionTime >= sendWindow.startedAt && actionTime <= sendWindow.finishedAt;
 }
 
 function acceptCaption(attempt: Attempt, role: string, id: string, correlationId: string | undefined) {
@@ -137,7 +145,8 @@ function acceptCaption(attempt: Attempt, role: string, id: string, correlationId
   const messageCorrelation = correlationId ?? message?.correlationId;
   if (turn.source === 'speech') {
     if (role === 'persona' && !turn.visitorCaptionSeen) return false;
-    if (!turn.correlationId && role === 'user' && !isTypedCorrelation(correlationId)) {
+    if (!turn.correlationId && !attempt.hasSupersededUnboundSpeech && role === 'user' &&
+      !correlationId?.startsWith(TYPED_CORRELATION_PREFIX)) {
       turn.correlationId = correlationId;
     }
     if (!turn.correlationId || messageCorrelation !== turn.correlationId) return false;
@@ -145,7 +154,7 @@ function acceptCaption(attempt: Attempt, role: string, id: string, correlationId
   } else if (turn.source === 'typed') {
     if (role !== 'persona' || !isTypedCorrelation(messageCorrelation)) return false;
     // The SDK has no send ID or caption timestamp to distinguish two outstanding typed questions.
-    if (turn.correlationId ? messageCorrelation !== turn.correlationId : attempt.hasSupersededUnboundTyped) return false;
+    if (turn.correlationId ? messageCorrelation !== turn.correlationId : attempt.supersededUnboundTyped.size > 0) return false;
     turn.correlationId = messageCorrelation;
   } else if (role !== 'persona') {
     return false;
@@ -353,10 +362,15 @@ export function useHomepageAvatar(
     // A stalled send, clock rollback or repeated millisecond cannot identify one turn.
     const sendWindow = startedAt > attempt.lastTypedSendAt && finishedAt >= startedAt &&
       finishedAt - startedAt <= MAX_TYPED_SEND_WINDOW_MS ? { startedAt, finishedAt } : undefined;
+    if (startedAt <= attempt.lastTypedSendAt || finishedAt < startedAt) {
+      // A repeated timestamp or clock rollback can also invalidate an earlier caption window.
+      for (const previous of attempt.supersededUnboundTyped) previous.sendWindow = undefined;
+      if (attempt.captionTurn.source === 'typed') attempt.captionTurn.sendWindow = undefined;
+    }
     attempt.lastTypedSendAt = Math.max(attempt.lastTypedSendAt, startedAt, finishedAt);
     const turn: AvatarTurn = { source: 'typed', question: text, sendWindow };
     beginTurn(attempt, turn);
-    beginCaptionTurn(attempt, { source: 'typed' });
+    beginCaptionTurn(attempt, { source: 'typed', sendWindow });
     // The SDK send has no delivery acknowledgement. Offer a retry when there is no observed reply.
     turn.replyTimer = window.setTimeout(() => {
       if (active.current !== attempt || attempt.turn !== turn) return;
@@ -393,7 +407,8 @@ export function useHomepageAvatar(
       lastTypedSendAt: -Infinity,
       seenTurns: new Set(),
       captionTurn: { source: 'greeting' },
-      hasSupersededUnboundTyped: false,
+      supersededUnboundTyped: new Set(),
+      hasSupersededUnboundSpeech: false,
       captionCorrelations: new Map(),
       captionMessages: new Map(),
       toolCalls: new Set(),
@@ -480,8 +495,19 @@ export function useHomepageAvatar(
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
         },
         onCaption({ role, id, utteranceId, content, correlationId, interrupted }) {
-          if (!isCurrent() || !content || interrupted ||
-            !acceptCaption(attempt, role, id, captionCorrelation(correlationId))) return;
+          if (!isCurrent() || !content || interrupted) return;
+          const correlation = captionCorrelation(correlationId);
+          const previous = attempt.captionTurn;
+          if (attempt.ready && role === 'user' && correlation && !correlation.startsWith(TYPED_CORRELATION_PREFIX) &&
+            !attempt.captionMessages.has(id) && !attempt.captionCorrelations.has(correlation) &&
+            !attempt.seenTurns.has(correlation) && !attempt.hasSupersededUnboundSpeech &&
+            (previous.source === 'greeting' || (previous.source === 'speech' && previous.visitorCaptionSeen))) {
+            // A valid USER caption can start a later display turn even if an onset was never published.
+            // Preserve the initial fallback, but don't let a later caption alone verify Clipboard ownership.
+            beginTurn(attempt, previous.source === 'greeting' ? { source: 'speech', id: correlation } : undefined);
+            beginCaptionTurn(attempt, { source: 'speech', correlationId: correlation, visitorCaptionSeen: false });
+          }
+          if (!acceptCaption(attempt, role, id, correlation)) return;
           if (attempt.captionTurn.source === 'typed') {
             clearTypedReplyTimer(attempt.turn);
             setTextSendStatus((current) => current === 'unanswered' ? null : current);
@@ -501,18 +527,17 @@ export function useHomepageAvatar(
           if (isCurrent()) attempt.idle.useGuideAudio(stream);
         },
         onUserTurn(id, source = 'speech-start') {
-          if (!isCurrent() || !attempt.ready || id.startsWith(TYPED_CORRELATION_PREFIX)) return;
+          // Fallback USER events need the message ID and valid content from onCaption.
+          if (!isCurrent() || !attempt.ready || source !== 'speech-start' || id.startsWith(TYPED_CORRELATION_PREFIX)) return;
           const knownId = id !== 'unknown' && EVENT_ID_PATTERN.test(id);
-          // Text events may arrive after a later speech start. Use their ID only as a fallback.
-          if (source === 'user-message' && (attempt.turn || !knownId)) return;
+          const previous = attempt.captionTurn;
           if (knownId) {
-            if (attempt.seenTurns.has(id)) return;
+            const captionOwner = attempt.captionCorrelations.get(id);
+            if (attempt.seenTurns.has(id) || (captionOwner && captionOwner !== previous)) return;
             attempt.seenTurns.add(id);
           }
           beginTurn(attempt, knownId ? { source: 'speech', id } : undefined);
-          const previousCaptionTurn = attempt.captionTurn;
-          if (source === 'user-message' && previousCaptionTurn.source !== 'greeting') return;
-          if (!knownId && previousCaptionTurn.source === 'speech' && !previousCaptionTurn.correlationId) return;
+          if (knownId && previous.source === 'speech' && previous.correlationId === id) return;
           beginCaptionTurn(attempt, {
             source: 'speech', correlationId: knownId ? id : undefined, visitorCaptionSeen: false,
           });
@@ -522,13 +547,23 @@ export function useHomepageAvatar(
           const isCurrentTurn = () => isCurrent() && attempt.ready && attempt.turn === turn &&
             call.sessionId === attempt.sessionId &&
             attempt.provider?.getSessionId() === call.sessionId;
-          if (!turn || !isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
+          if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
+          const typedCorrelation = isTypedCorrelation(call.correlationId);
+          const actionTime = typedCorrelation ? typedActionTime(timestampUserAction) : undefined;
+          if (actionTime !== undefined && !attempt.captionCorrelations.has(call.correlationId) &&
+            !attempt.seenTurns.has(call.correlationId)) {
+            for (const previous of attempt.supersededUnboundTyped) {
+              if (!matchesTypedSend(previous.sendWindow, actionTime)) continue;
+              attempt.captionCorrelations.set(call.correlationId, previous);
+              attempt.supersededUnboundTyped.delete(previous);
+              return STALE_RESOURCE_RESULT;
+            }
+          }
+          if (!turn) return STALE_RESOURCE_RESULT;
           if (turn.source === 'typed') {
-            if (!isTypedCorrelation(call.correlationId)) return STALE_RESOURCE_RESULT;
-            const actionTime = typedActionTime(timestampUserAction);
+            if (!typedCorrelation) return STALE_RESOURCE_RESULT;
             if (actionTime === undefined) return NO_RESOURCE_FACTS;
-            const { sendWindow } = turn;
-            if (!sendWindow || actionTime < sendWindow.startedAt || actionTime > sendWindow.finishedAt ||
+            if (!matchesTypedSend(turn.sendWindow, actionTime) ||
               (turn.id ? turn.id !== call.correlationId : attempt.seenTurns.has(call.correlationId))) return STALE_RESOURCE_RESULT;
             turn.id = call.correlationId;
             attempt.seenTurns.add(call.correlationId);

@@ -61,6 +61,10 @@
   color: white;
 }
 
+.preview:not([data-avatar-placement='corner']) {
+  translate: var(--avatar-keyboard-inline-translate, none);
+}
+
 /* Keep keyframe references in animation-name so Turbopack scopes them. */
 .preview:not([data-avatar-travelled], :focus-within) {
   animation-name: reveal-preview;
@@ -155,7 +159,6 @@
   font-size: .875rem;
 }
 
-.preview[data-avatar-ready='true'] .previewStatus,
 .guideSendStatus {
   position: absolute;
   inset-inline-start: 10px;
@@ -164,8 +167,6 @@
   border-radius: 8px;
   background: #28121c;
 }
-
-.preview[data-avatar-ready='true'] .previewStatus { bottom: calc(var(--guide-bottom-inset) + 50px); }
 
 .guideSendStatus {
   top: 6px;
@@ -176,8 +177,9 @@
 .guideContent:has(.guideAudioAction) .guideSendStatus { max-width: calc(100% - 70px); }
 
 .guideResourceNotice {
-  position: absolute;
-  inset: 6px auto auto 10px;
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: end;
+  justify-self: start;
   max-width: calc(100% - 70px);
   padding: 5px 8px;
   border-radius: 8px;
@@ -229,7 +231,9 @@
   .preview[data-avatar-placement='corner'] .guideMedia {
     --guide-bottom-inset: calc(10px + 20px * var(--avatar-scroll-progress));
   }
+}
 
+@media (max-width: 1023px) {
   .preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact]) .guideMedia {
     --guide-bottom-inset: 30px;
   }

@@ -70,14 +70,14 @@ async function emitCaption(page, event, session = 0) {
   });
 }
 
-function lookUpResources(page, correlationId) {
-  return page.evaluate((id) => {
-    const { sessionId, text, timestamp } = window.sentQuestions.at(-1);
+function lookUpResources(page, correlationId, questionIndex = -1) {
+  return page.evaluate(({ id, index }) => {
+    const { sessionId, text, timestamp } = window.sentQuestions.at(index);
     return window.captionSessions.at(-1).findPublicResources({
       sessionId, correlationId: id, toolCallId: `caption-tool-${id}`,
       query: text, candidateResourceIds: ['case:nopeca'],
     }, timestamp);
-  }, correlationId);
+  }, { id: correlationId, index: questionIndex });
 }
 
 function startSpeaking(page, correlationId) {
@@ -117,6 +117,12 @@ async function visitorSendsFromTheVideo(browser) {
       const input = guide.getByRole('textbox', { name: 'Type a question' });
       const send = guide.getByRole('button', { name: 'Send', exact: true });
       const video = guide.locator('video');
+      const readyStatus = guide.getByRole('status').filter({ hasText: 'Ready. Ask a question in English.' });
+      assert.equal(await readyStatus.count(), 1, 'Ready remains available as an accessibility status');
+      assert.equal(await readyStatus.evaluate((status) => {
+        const { width, height } = status.getBoundingClientRect();
+        return width <= 1 && height <= 1 && getComputedStyle(status).overflow === 'hidden';
+      }), true, 'Ready is visually hidden before the first caption');
       await page.evaluate(() => document.fonts.ready);
       await settleScroll(page);
       const media = await video.boundingBox();
@@ -303,6 +309,20 @@ async function voiceInterruptionFreezesPreviousCaption(browser) {
     await emitCaption(page, { ...answer, content: '', endOfSpeech: true });
     await emitCaption(page, { ...answer, content: 'Discarded audio.', endOfSpeech: true, interrupted: true });
     await visibleCaption(answer.content);
+
+    await emitCaption(page, {
+      role: 'user', id: 'unfinished-first-transcript', correlationId: 'first-spoken-question',
+      content: 'Late words from the first turn with a previously unseen message ID.',
+    });
+    await visibleCaption(answer.content);
+    const fallback = {
+      role: 'user', id: 'spoken-without-onset', correlationId: 'fallback-after-known-speech', content: 'Do you also',
+    };
+    await emitCaption(page, fallback);
+    await emitCaption(page, { ...fallback, correlationId: undefined, content: ' design logos?' });
+    await visibleCaption('Do you also design logos?');
+    await emitCaption(page, { ...answer, id: 'second-answer-continuation', content: 'A late reply from the second turn.' });
+    await visibleCaption('Do you also design logos?');
     await close.click();
   } finally {
     await page.close();
@@ -344,6 +364,27 @@ async function voiceOnsetWithoutCorrelationKeepsCaptionFrozen(browser) {
       role: 'persona', id: 'new-reply', correlationId: 'speech-after-unknown-onset', content: 'Yes, we do.',
     });
     await visibleCaption('Yes, we do.');
+
+    await startSpeaking(page, 'unknown');
+    await startSpeaking(page, 'unknown');
+    await emitCaption(page, {
+      role: 'user', id: 'late-first-overlap', correlationId: 'overlap-a', content: 'Late words from the first onset.',
+    });
+    await visibleCaption('Yes, we do.');
+    await emitCaption(page, {
+      role: 'user', id: 'second-overlap', correlationId: 'overlap-b', content: 'Unverifiable words from the second onset.',
+    });
+    await visibleCaption('Yes, we do.');
+    await startSpeaking(page, 'known-after-overlap');
+    await startSpeaking(page, 'known-after-overlap');
+    await emitCaption(page, {
+      role: 'user', id: 'known-after-overlap-visitor', correlationId: 'known-after-overlap', content: 'Here is a known turn.',
+    });
+    await visibleCaption('Here is a known turn.');
+    await emitCaption(page, {
+      role: 'user', id: 'another-late-overlap', correlationId: 'overlap-c', content: 'Still unverifiable after the known turn.',
+    });
+    await visibleCaption('Here is a known turn.');
     await close.click();
   } finally {
     await page.close();
@@ -452,6 +493,44 @@ async function visitorCanRetryAnUnansweredQuestion(browser) {
     await page.close();
   }
   console.log('PASS rejected and unanswered text can be retried, and a newer draft is preserved');
+}
+
+async function staleToolRetiresOnlyItsOwnTypedSend(browser) {
+  const { page, guide, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const input = guide.getByRole('textbox', { name: 'Type a question' });
+  const staleCorrelation = 'external::aaaaaaaa-0000-4000-8000-000000000010';
+  const verifiedCorrelation = 'external::aaaaaaaa-0000-4000-8000-000000000011';
+  const finalCorrelation = 'external::aaaaaaaa-0000-4000-8000-000000000012';
+  const ask = async (question) => {
+    await page.clock.fastForward(20);
+    await input.fill(question);
+    await input.press('Enter');
+    await assertCaption(page, captions, question);
+  };
+  const caption = (correlationId, content) => emitCaption(page, { role: 'persona', id: correlationId, correlationId, content });
+  try {
+    await page.clock.install();
+    await ask('First question about an education website case study.');
+    await ask('Second question about an education website case study.');
+    assert.match(await lookUpResources(page, verifiedCorrelation), /Nopeca/);
+    await caption(verifiedCorrelation, 'The second question has a verified answer.');
+    await assertCaption(page, captions, 'The second question has a verified answer.');
+
+    const followUp = 'How large was the team?';
+    await ask(followUp);
+    await caption(staleCorrelation, 'This late answer could belong to the first send.');
+    await assertCaption(page, captions, followUp);
+    assert.match(await lookUpResources(page, staleCorrelation, 0), /Discard this search.*current question/);
+    assert.equal(await guide.getByRole('region', { name: 'Clipboard' }).count(), 0);
+    await caption(staleCorrelation, 'The old answer remains superseded.');
+    await assertCaption(page, captions, followUp);
+    await caption(finalCorrelation, 'The latest reply needs no tool.');
+    await assertCaption(page, captions, 'The latest reply needs no tool.');
+    await close.click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS a stale tool timestamp retires only its own send and restores subsequent no-tool captions');
 }
 
 async function captionsTravelWithVoiceSession(browser) {
@@ -575,11 +654,16 @@ async function captionsClearWithVoiceSession(browser) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    if (process.argv.includes('--typed-overlap')) {
+      await staleToolRetiresOnlyItsOwnTypedSend(browser);
+      return;
+    }
     await voiceInterruptionFreezesPreviousCaption(browser);
     await typedQuestionSupersedesPreviousCaptions(browser);
     await voiceOnsetWithoutCorrelationKeepsCaptionFrozen(browser);
     await visitorSendsFromTheVideo(browser);
     await visitorCanRetryAnUnansweredQuestion(browser);
+    await staleToolRetiresOnlyItsOwnTypedSend(browser);
     await visitorSwitchesBetweenSpeechAndText(browser);
     await stableCaptions(browser);
     await captionsTravelWithVoiceSession(browser);

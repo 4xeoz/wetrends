@@ -52,7 +52,7 @@ export default function HeroAvatarPreview() {
     voiceStatus[available || guide.state === 'corpus-changed' ? guide.state : 'unavailable'];
   const startLabel = retryableStates.has(guide.state) ? 'Try again' : 'Talk To Your Guide';
   const actionLabel = starting ? 'Cancel voice guide' : ready ? 'Close voice guide' : startLabel;
-  const statusClass = standby || (ready && guide.caption) ? 'sr-only' : styles.previewStatus;
+  const statusClass = standby || ready ? 'sr-only' : styles.previewStatus;
 
   return (
     <div className={styles.guideSlot}>

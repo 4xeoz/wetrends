@@ -23,6 +23,7 @@ export function useHomepageKeyboard(
     if (!viewport) return;
 
     const touchViewport = window.matchMedia('(max-width: 1023px) and (any-pointer: coarse)');
+    let inlineLift = 0;
     const refreshNoticeSlot = () => setNoticeSlot(document.getElementById(enquiryResourceNoticeId));
     const update = () => {
       const field = document.activeElement;
@@ -40,14 +41,24 @@ export function useHomepageKeyboard(
       if (previous && !next) onClose();
 
       const panel = surface.current;
-      if (next === 'composer') {
-        // Keep the fixed corner guide above the keyboard as the visual viewport pans.
-        const lift = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
-        panel?.style.setProperty('--avatar-keyboard-lift', `${lift}px`);
-        panel?.style.setProperty('--avatar-keyboard-inset', `${obscuredHeight}px`);
-      } else {
+      if (next === 'composer' && composer.current) {
+        const viewportBottom = viewport.offsetTop + viewport.height;
+        // The corner guide sits at the layout viewport edge. Inline guides may need a
+        // smaller lift before the browser pans to the field. Keep their layout slots in place.
+        if (panel?.dataset.avatarPlacement === 'corner') {
+          const lift = Math.max(0, window.innerHeight - viewportBottom);
+          panel.style.setProperty('--avatar-keyboard-lift', `${lift}px`);
+          panel.style.setProperty('--avatar-keyboard-inset', `${obscuredHeight}px`);
+        } else if (panel) {
+          const naturalBottom = composer.current.getBoundingClientRect().bottom + inlineLift;
+          inlineLift = Math.max(0, naturalBottom + 12 - viewportBottom);
+          panel.style.setProperty('--avatar-keyboard-inline-translate', `0 ${-inlineLift}px`);
+        }
+      } else if (previous) {
+        inlineLift = 0;
         panel?.style.removeProperty('--avatar-keyboard-lift');
         panel?.style.removeProperty('--avatar-keyboard-inset');
+        panel?.style.removeProperty('--avatar-keyboard-inline-translate');
       }
     };
     const onFocusIn = () => {
@@ -60,12 +71,17 @@ export function useHomepageKeyboard(
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
     window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, { passive: true });
+    const placement = new MutationObserver(update);
+    if (surface.current) placement.observe(surface.current, { attributeFilter: ['data-avatar-placement'] });
     touchViewport.addEventListener('change', update);
     return () => {
       document.removeEventListener('focusin', onFocusIn);
       viewport.removeEventListener('resize', update);
       viewport.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update);
+      placement.disconnect();
       touchViewport.removeEventListener('change', update);
     };
   }, [composer, onClose, surface]);
