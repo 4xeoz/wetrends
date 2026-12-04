@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import AvatarClipboard from './avatar-clipboard';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
 import { useHomepageAvatarPlacement } from './use-homepage-avatar-placement';
@@ -35,6 +36,7 @@ export default function HeroAvatarPreview() {
 
   return (
     <div className={styles.guideSlot}>
+      {guide.clipboardDeferred && guide.noticeSlot && createPortal('New resources in Clipboard', guide.noticeSlot)}
       <div ref={heroSlot} className={styles.guideReveal}>
         <section
           ref={surface}

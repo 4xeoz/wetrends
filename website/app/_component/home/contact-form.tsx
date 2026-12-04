@@ -9,6 +9,7 @@ import { Send, CheckCircle, ArrowRight, ArrowLeft, User, Mail, MessageSquare, Br
 import { submitContactForm } from "@/actions/contact"
 import { trackEvent } from "@/lib/analytics/posthog"
 import { ANALYTICS_EVENTS } from "@/lib/analytics/events"
+import { enquiryResourceNoticeId } from "./use-homepage-enquiry-keyboard"
 
 const steps = [
   { id: 1, title: "What's your name?", icon: User, field: "name" },
@@ -32,9 +33,11 @@ const services = [
 export default function ContactForm({
   defaultService = "",
   source = "website",
+  avatarEnabled = false,
 }: {
   defaultService?: string
   source?: string
+  avatarEnabled?: boolean
 }) {
   const [currentStep, setCurrentStep] = useState(1)
   const [formData, setFormData] = useState({
@@ -181,7 +184,7 @@ export default function ContactForm({
 
       {/* Form Content */}
       <form onSubmit={currentStep === steps.length ? handleSubmit : (e) => e.preventDefault()}>
-        <div className="mb-6 sm:mb-8">
+        <div className={avatarEnabled ? undefined : "mb-6 sm:mb-8"}>
           <div className="flex items-center gap-2 sm:gap-3 mb-4 sm:mb-6">
             <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-full bg-[#C72C5B] flex-shrink-0">
               <IconComponent className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
@@ -260,6 +263,10 @@ export default function ContactForm({
             </div>
           )}
         </div>
+
+        {avatarEnabled && (
+          <div id={enquiryResourceNoticeId} role="status" className="min-h-6 pt-0.5 text-sm text-white/90 sm:min-h-8" />
+        )}
 
         {/* Navigation Buttons */}
         <div className="flex gap-2 sm:gap-3">

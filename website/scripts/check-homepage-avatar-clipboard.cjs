@@ -30,12 +30,184 @@ async function expectCornerClipboard(page, guide, clipboard, close, placement) {
   }), true, 'Voice controls stay focused and reachable when Clipboard opens');
 }
 
+function installClipboardSubstitute() {
+  const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+  Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+    value: async () => ({ getTracks: () => [track] }),
+  });
+
+  const fetch = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    if (url !== '/api/homepage-avatar/resources/') return fetch(url, options);
+    const { correlationId } = JSON.parse(options.body);
+    if (correlationId === 'reissued-clipboard-links') {
+      const response = await fetch(url, options);
+      if (!response.ok) return response;
+      const result = await response.json();
+      // The same verified cards can arrive in a different order with refreshed navigation links.
+      const cards = result.cards.reverse().map((card) => ({ ...card, href: `${card.href}&reissued=1` }));
+      return Response.json({ ...result, cards });
+    }
+    if (correlationId !== 'held-older-turn') return fetch(url, options);
+
+    // Deliver the real route result late, even though the homepage cancels its fetch.
+    const response = await fetch(url, { ...options, signal: undefined });
+    const heldResult = await response.clone().json();
+    await new Promise((resolve) => {
+      Object.assign(window.clipboardJourney, { heldResult, release: resolve });
+    });
+    return response;
+  };
+
+  window.__wetrendsAvatarSubstitute = (callbacks, { attemptId: sessionId }) => ({
+    async start() {
+      callbacks.onSessionId(sessionId);
+      callbacks.onReady(sessionId);
+      const tool = (call) => callbacks.findPublicResources({
+        sessionId,
+        toolCallId: `tool-${call.correlationId}`,
+        candidateResourceIds: ['case:nopeca'],
+        ...call,
+      });
+      window.clipboardJourney = {
+        turn: callbacks.onUserTurn,
+        tool,
+        ask(call) {
+          callbacks.onUserTurn(call.correlationId);
+          return tool(call);
+        },
+      };
+    },
+    getSessionId: () => sessionId,
+    async stop() {},
+  });
+}
+
+async function checkMobileKeyboard(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  try {
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(installClipboardSubstitute);
+    await page.addInitScript(() => {
+      // Headless Chromium doesn't show the OS keyboard. Emit its visual viewport signal.
+      const viewport = window.visualViewport;
+      const readHeight = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get;
+      let keyboardInset = 0;
+      Object.defineProperty(viewport, 'height', { get: () => readHeight.call(viewport) - keyboardInset });
+      Object.defineProperty(viewport, 'offsetTop', { get: () => keyboardInset });
+      window.setEnquiryKeyboard = (open) => {
+        keyboardInset = open ? 300 : 0;
+        viewport.dispatchEvent(new Event('resize'));
+      };
+    });
+    const starts = [];
+    page.on('request', (request) => {
+      if (request.url() === `${origin}/api/homepage-avatar/session/` && request.method() === 'POST') starts.push(request);
+    });
+    await page.goto(origin);
+    const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const notice = page.getByText('New resources in Clipboard', { exact: true });
+    const name = page.getByPlaceholder('John Smith');
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    const step = page.getByText('Step 1 of 4', { exact: true });
+    const analytics = page.getByRole('complementary', { name: 'Analytics preference' });
+    await analytics.waitFor();
+    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByText('Ready. Ask a question in English.').waitFor();
+    const player = await guide.locator('video').elementHandle();
+    await name.evaluate((input) => input.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForFunction(() => document.querySelector('[aria-labelledby="homepage-ai-guide-title"]').dataset.avatarPlacement === 'contact');
+    await name.fill('Taylor');
+    const keyboard = (open) => page.evaluate((shown) => window.setEnquiryKeyboard(shown), open);
+    await keyboard(true);
+    const ask = (correlationId, query, candidateResourceIds = ['case:nopeca']) => page.evaluate((call) =>
+      window.clipboardJourney.ask(call), { correlationId, query, candidateResourceIds });
+    const education = 'Could you show me an education website case study for an education team?';
+    const admissions = 'What about an example of a university admissions website?';
+    const brand = 'Can you explain your brand identity and logo design services?';
+    const askForBrand = (turn) => ask(turn, brand, ['service:brand-identity']);
+    assert.match(await ask('first-while-typing', education), /Nopeca/);
+    await notice.waitFor({ timeout: 3_000 });
+    assert.equal(await notice.getAttribute('role'), 'status');
+    assert.equal(await clipboard.count(), 0, 'A verified result waits while the mobile keyboard is open');
+    assert.equal(await name.evaluate((input) => document.activeElement === input), true);
+    assert.equal(await step.isVisible(), true);
+    for (const target of [name, notice, next]) {
+      const bounds = await target.evaluate((element) => {
+        const { x, y, width, height, bottom } = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        const { offsetTop, height: viewportHeight } = window.visualViewport;
+        return { x, y, bottom, viewportTop: offsetTop, viewportBottom: offsetTop + viewportHeight, reachable: element.contains(hit) };
+      });
+      assert.ok(bounds.y >= bounds.viewportTop && bounds.bottom <= bounds.viewportBottom && bounds.reachable,
+        `${target} is visible above the keyboard: ${JSON.stringify(bounds)}`);
+    }
+    await name.press('End');
+    await name.pressSequentially(' Morgan');
+    await keyboard(false);
+    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    await notice.waitFor({ state: 'hidden' });
+    assert.equal(await name.inputValue(), 'Taylor Morgan');
+    assert.equal(await name.evaluate((input) => document.activeElement === input), true);
+    assert.equal(await step.isVisible(), true);
+
+    await guide.getByRole('button', { name: 'Hide Clipboard' }).click();
+    await name.focus();
+    await keyboard(true);
+    assert.match(await askForBrand('new-card-while-typing'), /Brand Identity/i);
+    await notice.waitFor();
+    assert.match(await ask('repeated-card-replaces-pending-card', education), /Nopeca/);
+    await notice.waitFor({ state: 'hidden' });
+    await keyboard(false);
+    const show = guide.getByRole('button', { name: 'Show Clipboard' });
+    assert.equal(await show.getAttribute('aria-expanded'), 'false');
+    assert.equal(await clipboard.count(), 0, 'The repeated card keeps the earlier manual dismissal');
+
+    await keyboard(true);
+    assert.match(await askForBrand('resource-before-no-match'), /Brand Identity/i);
+    await notice.waitFor();
+    assert.match(await ask('no-match-before-keyboard-closes', admissions), /No approved information/);
+    await notice.waitFor({ state: 'hidden' });
+    await keyboard(false);
+    assert.equal(await clipboard.count(), 0, 'An older result cannot open after an empty result');
+
+    await keyboard(true);
+    assert.match(await askForBrand('different-card-on-continue'), /Brand Identity/i);
+    await notice.waitFor();
+    await next.tap();
+    const email = page.getByPlaceholder('john@example.com');
+    await page.getByText('Step 2 of 4', { exact: true }).waitFor();
+    await email.fill('taylor@example.test');
+    assert.equal(await clipboard.count(), 0, 'Proceeding to another input does not imply the keyboard closed');
+    await keyboard(false);
+    await clipboard.getByRole('link', { name: /Brand Identity/ }).waitFor();
+    await notice.waitFor({ state: 'hidden' });
+    assert.equal(await clipboard.getByRole('link').count(), 1, 'Only the latest verified card opens');
+    assert.equal(await email.inputValue(), 'taylor@example.test');
+    assert.equal(await email.evaluate((input) => document.activeElement === input), true);
+    await page.locator('form').getByRole('button').filter({ hasText: 'Back' }).tap();
+    assert.equal(await name.inputValue(), 'Taylor Morgan');
+    assert.equal(await guide.locator('video').evaluate((video, initial) => video === initial, player), true);
+    assert.equal(starts.length, 1);
+    await analytics.getByRole('button', { name: 'Decline', exact: true }).click();
+    await guide.getByRole('button', { name: 'Close voice guide' }).click();
+    await guide.getByText('Voice conversation ended.').waitFor();
+    console.log('PASS mobile keyboard defers Clipboard, respects manual dismissal and newer turns, and preserves form progress and the voice session with the analytics notice present');
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
   });
 
   try {
+    await checkMobileKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;
     let resourceRequests = 0;
@@ -50,58 +222,7 @@ async function main() {
       return url.origin === origin ? route.continue() : route.abort();
     });
 
-    await page.addInitScript(() => {
-      const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-        value: async () => ({ getTracks: () => [track] }),
-      });
-
-      const fetch = window.fetch.bind(window);
-      window.fetch = async (url, options) => {
-        if (url !== '/api/homepage-avatar/resources/') return fetch(url, options);
-        const { correlationId } = JSON.parse(options.body);
-        if (correlationId === 'reissued-clipboard-links') {
-          const response = await fetch(url, options);
-          if (!response.ok) return response;
-          const result = await response.json();
-          // The same verified cards can arrive in a different order with refreshed navigation links.
-          const cards = result.cards.reverse().map((card) => ({ ...card, href: `${card.href}&reissued=1` }));
-          return Response.json({ ...result, cards });
-        }
-        if (correlationId !== 'held-older-turn') return fetch(url, options);
-
-        // Deliver the real route result late, even though the homepage cancels its fetch.
-        const response = await fetch(url, { ...options, signal: undefined });
-        const heldResult = await response.clone().json();
-        await new Promise((resolve) => {
-          Object.assign(window.clipboardJourney, { heldResult, release: resolve });
-        });
-        return response;
-      };
-
-      window.__wetrendsAvatarSubstitute = (callbacks, { attemptId: sessionId }) => ({
-        async start() {
-          callbacks.onSessionId(sessionId);
-          callbacks.onReady(sessionId);
-          const tool = (call) => callbacks.findPublicResources({
-            sessionId,
-            toolCallId: `tool-${call.correlationId}`,
-            candidateResourceIds: ['case:nopeca'],
-            ...call,
-          });
-          window.clipboardJourney = {
-            turn: callbacks.onUserTurn,
-            tool,
-            ask(call) {
-              callbacks.onUserTurn(call.correlationId);
-              return tool(call);
-            },
-          };
-        },
-        getSessionId: () => sessionId,
-        async stop() {},
-      });
-    });
+    await page.addInitScript(installClipboardSubstitute);
 
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });

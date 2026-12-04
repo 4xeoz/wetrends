@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useHomepageEnquiryKeyboard } from './use-homepage-enquiry-keyboard';
 import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
@@ -28,12 +29,19 @@ type Availability = {
   attemptStatus?: 'current' | 'changed' | 'unavailable';
 };
 
+type ClipboardResult = { turnId: string; cards: ClipboardResourceCard[]; deferred: boolean };
+
 type ClipboardState = {
-  result: { turnId: string; cards: ClipboardResourceCard[] } | null;
+  result: ClipboardResult | null;
   dismissal: { turnId: string; sourceIds: Set<string> } | null;
 };
 
 const emptyClipboard: ClipboardState = { result: null, dismissal: null };
+
+function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState['dismissal']) {
+  return !dismissal || (dismissal.turnId !== result.turnId &&
+    result.cards.some((card) => !dismissal.sourceIds.has(card.sourceId)));
+}
 
 type Attempt = {
   video: HTMLVideoElement;
@@ -124,6 +132,16 @@ export function useHomepageAvatar() {
   const [clipboard, setClipboard] = useState(emptyClipboard);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
+  const openDeferredClipboard = useCallback(() => {
+    setClipboard((current) => {
+      if (!current.result?.deferred) return current;
+      return {
+        result: { ...current.result, deferred: false },
+        dismissal: canAutoOpenClipboard(current.result, current.dismissal) ? null : current.dismissal,
+      };
+    });
+  }, []);
+  const { keyboardOpen, noticeSlot } = useHomepageEnquiryKeyboard(openDeferredClipboard);
 
   const finish = useCallback((result?: HomepageAvatarState) => {
     const attempt = active.current;
@@ -360,12 +378,15 @@ export function useHomepageAvatar() {
               result.correlationId === call.correlationId && typeof result.facts === 'string') {
               const { cards } = result;
               const turnId = call.correlationId;
+              const defer = keyboardOpen.current;
               setClipboard(({ dismissal }) => {
-                const hasNewResource = dismissal && dismissal.turnId !== turnId &&
-                  cards.some((card) => !dismissal.sourceIds.has(card.sourceId));
+                if (!cards.length) return { result: null, dismissal };
+                const currentResult = { cards, turnId, deferred: false };
+                const canAutoOpen = canAutoOpenClipboard(currentResult, dismissal);
                 return {
-                  result: cards.length > 0 ? { cards, turnId } : null,
-                  dismissal: hasNewResource ? null : dismissal,
+                  result: { ...currentResult, deferred: canAutoOpen && defer },
+                  // A deferred result may be replaced before it can reverse a manual dismissal.
+                  dismissal: canAutoOpen && !defer ? null : dismissal,
                 };
               });
               return result.facts;
@@ -399,10 +420,11 @@ export function useHomepageAvatar() {
   function toggleClipboard() {
     setClipboard((current) => {
       if (!current.result) return current;
-      const { turnId, cards } = current.result;
+      const { turnId, cards, deferred } = current.result;
+      const opening = current.dismissal !== null || deferred;
       return {
-        ...current,
-        dismissal: current.dismissal ? null : { turnId, sourceIds: new Set(cards.map((card) => card.sourceId)) },
+        result: { ...current.result, deferred: false },
+        dismissal: opening ? null : { turnId, sourceIds: new Set(cards.map((card) => card.sourceId)) },
       };
     });
   }
@@ -412,7 +434,9 @@ export function useHomepageAvatar() {
     state,
     canResumeAudio,
     cards: clipboard.result?.cards ?? [],
-    clipboardOpen: clipboard.result !== null && clipboard.dismissal === null,
+    clipboardOpen: clipboard.result !== null && !clipboard.result.deferred && clipboard.dismissal === null,
+    clipboardDeferred: clipboard.result?.deferred ?? false,
+    noticeSlot,
     toggleClipboard,
     videoSlot,
     start,
