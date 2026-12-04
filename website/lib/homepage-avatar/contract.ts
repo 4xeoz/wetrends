@@ -21,3 +21,17 @@ export type ResourceToolCall = {
   query: string;
   candidateResourceIds: string[];
 };
+
+export type ResourceCard = {
+  sourceId: string;
+  title: string;
+  summary: string;
+  pathname: string;
+  image?: string;
+};
+
+export type ResourceResolution = {
+  facts: string;
+  cards: ResourceCard[];
+  evidence: { sourceId: string; sourceRevision: string };
+};

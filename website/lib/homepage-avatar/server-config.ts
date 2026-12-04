@@ -1,7 +1,8 @@
 import 'server-only';
 
+import { resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
 import { UUID_PATTERN } from './contract';
-import { initialResource } from './initial-resource';
+import { substituteSourceBindings } from './server-substitute';
 
 type ProviderScope = {
   apiKey: string;
@@ -9,8 +10,7 @@ type ProviderScope = {
   organizationId: string;
   personaId: string;
   knowledgeGroupId: string;
-  documentId: string;
-  sourceRevision: string;
+  corpus: ActiveCorpus;
 };
 
 const PROVIDER_NAMESPACE_PATTERN = /^[a-z0-9_-]{1,128}$/i;
@@ -36,7 +36,6 @@ const substituteScope = {
   organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
   personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
   knowledgeGroupId: 'aaaaaaaa-0000-4000-8000-000000000004',
-  documentId: 'aaaaaaaa-0000-4000-8000-000000000005',
 };
 
 export function getAvatarConfig(): AvatarConfig | null {
@@ -45,7 +44,8 @@ export function getAvatarConfig(): AvatarConfig | null {
 
   const mode = process.env.HOMEPAGE_AVATAR_MODE;
   if (mode === 'substitute') {
-    return { origin, mode, ...substituteScope, sourceRevision: initialResource.revision };
+    const corpus = resolveActiveCorpus(substituteScope.knowledgeGroupId, substituteSourceBindings());
+    return corpus ? { origin, mode, ...substituteScope, corpus } : null;
   }
 
   if (mode !== 'live' || process.env.HOMEPAGE_AVATAR_LIVE_GATE !== 'approved-single-attempt') return null;
@@ -55,13 +55,16 @@ export function getAvatarConfig(): AvatarConfig | null {
   const organizationId = process.env.HOMEPAGE_AVATAR_ANAM_ORGANIZATION_ID ?? '';
   const personaId = process.env.HOMEPAGE_AVATAR_ANAM_PERSONA_ID ?? '';
   const knowledgeGroupId = process.env.HOMEPAGE_AVATAR_ANAM_KNOWLEDGE_GROUP_ID ?? '';
-  const documentId = process.env.HOMEPAGE_AVATAR_ANAM_DOCUMENT_ID ?? '';
-  const sourceRevision = process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_REVISION;
-  if (!apiKey || sourceRevision !== initialResource.revision) return null;
-  if (![apiKeyId, personaId, documentId].every((id) => UUID_PATTERN.test(id))) return null;
+  if (!apiKey || ![apiKeyId, personaId].every((id) => UUID_PATTERN.test(id))) return null;
   if (![organizationId, knowledgeGroupId].every((id) => PROVIDER_NAMESPACE_PATTERN.test(id))) return null;
 
-  return { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId, documentId, sourceRevision };
+  try {
+    const bindings: unknown = JSON.parse(process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS ?? '');
+    const corpus = resolveActiveCorpus(knowledgeGroupId, bindings);
+    return corpus ? { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId, corpus } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function acceptsAvatarRequest(request: Request, config: AvatarConfig) {
