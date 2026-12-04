@@ -18,6 +18,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
     const panel = surface.current;
     if (!slot || !panel) return;
 
+    const heroSection = slot.closest('section');
     const contactSlot = document.getElementById('homepage-avatar-contact-slot');
     const clipboard = document.getElementById(clipboardId);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,6 +60,9 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
       if (travel === 0 && dockTravel === 0) {
         panel.dataset.avatarPlacement = 'hero';
         slot.style.removeProperty('--avatar-hero-height');
+        // Match the Clipboard's space below the guide without changing the centered Hero row.
+        const clipboardHeight = clipboard?.offsetHeight ?? 0;
+        heroSection?.style.setProperty('--avatar-hero-clipboard-height', `${clipboardHeight}px`);
         return;
       }
 
@@ -104,7 +108,15 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
     const resize = new ResizeObserver(schedule);
     resize.observe(slot);
     resize.observe(document.body);
-    const content = new MutationObserver(scheduleContactMeasurement);
+    if (clipboard) resize.observe(clipboard);
+    const content = new MutationObserver((changes) => {
+      const affectsSize = changes.some(({ target }) => {
+        const element = target instanceof Element ? target : target.parentElement;
+        return !element?.closest('[data-avatar-captions]');
+      });
+      // Caption text stays inside a fixed-height area. Mounting or removing it still changes the panel height.
+      if (affectsSize) scheduleContactMeasurement();
+    });
     content.observe(panel, {
       subtree: true,
       childList: true,
@@ -121,6 +133,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
       window.cancelAnimationFrame(frame);
       resize.disconnect();
       content.disconnect();
+      heroSection?.style.removeProperty('--avatar-hero-clipboard-height');
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', scheduleContactMeasurement);
       document.fonts.removeEventListener('loadingdone', scheduleContactMeasurement);

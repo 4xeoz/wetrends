@@ -72,6 +72,14 @@ export default function HeroAvatarPreview() {
           >
             <span>{status}</span>
           </p>
+          {guide.state === 'ready' && (
+            <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
+              <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
+              <div className={styles.guideCaptionText}>
+                {guide.caption && <span>{guide.caption.text}</span>}
+              </div>
+            </section>
+          )}
           {available && (
             <div className={styles.guideControls}>
               <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
