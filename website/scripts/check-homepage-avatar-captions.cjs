@@ -127,7 +127,10 @@ async function firstAnalyticsChoiceKeepsTheHeroAndVoiceSession(browser) {
       const mobile = viewport.width < 768;
       const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
       try {
-        await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await page.route('**/*', (route) => {
+          const target = new URL(route.request().url());
+          return target.origin === origin && !target.pathname.startsWith('/ingest/') ? route.continue() : route.abort();
+        });
         await page.addInitScript(installCaptionSubstitute);
         assert.equal((await page.goto(origin)).status(), 200);
         const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
