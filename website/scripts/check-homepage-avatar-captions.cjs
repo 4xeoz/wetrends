@@ -27,7 +27,13 @@ function installCaptionSubstitute() {
         const canvas = document.createElement('canvas');
         canvas.width = 64;
         canvas.height = 64;
-        const paint = () => canvas.getContext('2d').fillRect(0, 0, canvas.width, canvas.height);
+        const footage = canvas.getContext('2d');
+        const paint = () => {
+          footage.fillStyle = '#f5e9c7';
+          footage.fillRect(0, 0, 32, 64);
+          footage.fillStyle = '#282031';
+          footage.fillRect(32, 0, 32, 64);
+        };
         paint();
         timer = setInterval(paint, 50);
         stream = canvas.captureStream(20);
@@ -110,6 +116,26 @@ async function assertCaption(page, captions, words) {
   assert.equal(await captions.getByText(words, { exact: true }).isVisible(), true, await captions.textContent());
 }
 
+async function sampleCaptionBackdrop(page, captions) {
+  const { x, y, width } = await captions.boundingBox();
+  // The top inset leaves a row of footage clear of caption glyphs.
+  const strip = await page.screenshot({
+    clip: { x: Math.ceil(x), y: Math.ceil(y) + 1, width: Math.floor(width) - 1, height: 1 },
+    scale: 'css',
+  });
+  return page.evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return [0.25, 0.75].map((position) => (
+      Array.from(context.getImageData(Math.floor(canvas.width * position), 0, 1, 1).data.slice(0, 3))
+    ));
+  }, strip.toString('base64'));
+}
+
 async function visitorSendsFromTheVideo(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 }, { width: 390, height: 844 }]) {
     const { page, guide, captions, close } = await openGuide(browser, viewport);
@@ -155,13 +181,26 @@ async function stableCaptions(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const { page, guide, captions, close } = await openGuide(browser, viewport);
     try {
+      const input = guide.getByRole('textbox', { name: 'Type a question' });
+      const send = guide.getByRole('button', { name: 'Send', exact: true });
       await captions.waitFor({ timeout: 3_000 });
       await page.evaluate(() => document.fonts.ready);
+      await guide.locator('video').evaluate((video) => new Promise((resolve) => video.requestVideoFrameCallback(resolve)));
+      await input.fill('Could you share an example?');
       await settleScroll(page);
-      const bounds = await Promise.all([captions.boundingBox(), close.boundingBox(), guide.boundingBox()]);
+      const controls = [captions, input, send, close, guide];
+      const getBounds = () => Promise.all(controls.map((control) => control.boundingBox()));
+      const bounds = await getBounds();
+      const initialBackdrop = await sampleCaptionBackdrop(page, captions);
+      assert.ok(initialBackdrop[0][0] - initialBackdrop[1][0] > 60, 'The video has bright and dark footage behind the captions');
       const assertStable = async () => {
         await settleScroll(page);
-        assert.deepEqual(await Promise.all([captions.boundingBox(), close.boundingBox(), guide.boundingBox()]), bounds);
+        assert.deepEqual(await getBounds(), bounds);
+        assert.equal(await input.evaluate((field) => document.activeElement === field), true);
+        const backdrop = await sampleCaptionBackdrop(page, captions);
+        assert.ok(backdrop.every((pixel, side) => pixel.every((channel, index) => (
+          Math.abs(channel - initialBackdrop[side][index]) < 24
+        ))), `Bright and dark video remain visible through Live captions: ${initialBackdrop} → ${backdrop}`);
       };
 
       await startSpeaking(page, 'design-question');
@@ -200,12 +239,17 @@ async function stableCaptions(browser) {
       await emitCaption(page, { ...continuation, content: '', endOfSpeech: true });
       await assertStable();
       assert.equal(await captions.getByText('Here is an example.', { exact: true }).isVisible(), true);
+
+      await input.press('Enter');
+      await captions.getByText('You', { exact: true }).waitFor();
+      await captions.getByText('Could you share an example?', { exact: true }).waitFor();
+      await assertStable();
       await close.click();
     } finally {
       await page.close();
     }
   }
-  console.log('PASS both speakers update one stable Live captions region on desktop and mobile');
+  console.log('PASS voice and typed Live captions keep the video visible and controls stable on desktop and mobile');
 }
 
 async function visitorSwitchesBetweenSpeechAndText(browser) {
@@ -656,6 +700,10 @@ async function main() {
   try {
     if (process.argv.includes('--typed-overlap')) {
       await staleToolRetiresOnlyItsOwnTypedSend(browser);
+      return;
+    }
+    if (process.argv.includes('--caption-overlay')) {
+      await stableCaptions(browser);
       return;
     }
     await voiceInterruptionFreezesPreviousCaption(browser);
