@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PhoneOff, Volume2 } from 'lucide-react';
 import AvatarClipboard from './avatar-clipboard';
@@ -38,12 +38,13 @@ export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar(composer, surface);
   const [introSettled, setIntroSettled] = useState(false);
   const voiceAction = useRef<HTMLButtonElement>(null);
+  const focusVoiceAction = useCallback(() => voiceAction.current?.focus({ preventScroll: true }), []);
   const clipboardAction = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
-      if (document.activeElement === button) voiceAction.current?.focus({ preventScroll: true });
+      if (document.activeElement === button) focusVoiceAction();
     };
-  }, []);
+  }, [focusVoiceAction]);
   const starting = guide.state === 'permission' || guide.state === 'connecting';
   const ready = guide.state === 'ready';
   const active = starting || ready;
@@ -54,6 +55,12 @@ export default function HeroAvatarPreview() {
   const startLabel = retryableStates.has(guide.state) ? 'Try again' : 'Talk To Your Guide';
   const actionLabel = starting ? 'Cancel voice guide' : ready ? 'Close voice guide' : startLabel;
   const statusClass = standby || ready ? 'sr-only' : styles.previewStatus;
+  const hasClipboardControl = available && guide.cards.length > 0 && !guide.clipboardDeferred;
+
+  useLayoutEffect(() => {
+    const layout = heroSlot.current?.closest<HTMLElement>(`.${styles.layout}`);
+    if (layout) layout.dataset.clipboardOpen = String(guide.clipboardOpen);
+  }, [guide.clipboardOpen, heroSlot]);
 
   return (
     <div className={styles.guideSlot}>
@@ -69,6 +76,7 @@ export default function HeroAvatarPreview() {
           data-avatar-placement="hero"
           data-avatar-active={active}
           data-avatar-ready={ready}
+          data-avatar-has-clipboard-control={hasClipboardControl ? '' : undefined}
           onFocus={() => setIntroSettled(true)}
           onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) setIntroSettled(true);
@@ -156,8 +164,10 @@ export default function HeroAvatarPreview() {
           <AvatarClipboard
             id={clipboardId}
             viewportRef={clipboardViewport}
-            cards={guide.clipboardOpen ? guide.cards : []}
-            control={available && guide.cards.length > 0 && !guide.clipboardDeferred && (
+            cards={guide.cards}
+            open={guide.clipboardOpen}
+            onFocusedCardRemoved={focusVoiceAction}
+            control={hasClipboardControl && (
               <button
                 ref={clipboardAction}
                 type="button"
