@@ -29,6 +29,15 @@ type Availability = {
   attemptStatus?: 'current' | 'changed' | 'unavailable';
 };
 
+// A numeric result gives the connection timeout for an available voice guide.
+type VoiceAvailability = 'checking' | 'unavailable' | number;
+
+function toVoiceAvailability(result: Availability): VoiceAvailability {
+  return result?.available === true
+    ? avatarConnectionTimeoutMs(result.connectionTimeoutMs)
+    : 'unavailable';
+}
+
 type ClipboardResult = { turnId: string; cards: ClipboardResourceCard[]; deferred: boolean };
 
 type ClipboardState = {
@@ -125,8 +134,8 @@ async function readAvailability(signal: AbortSignal, attemptId?: string): Promis
 }
 
 export function useHomepageAvatar() {
-  const [connectionTimeoutMs, setConnectionTimeoutMs] = useState<number | null>(null);
-  const available = connectionTimeoutMs !== null;
+  const [availability, setAvailability] = useState<VoiceAvailability>('checking');
+  const available = typeof availability === 'number';
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
   const [clipboard, setClipboard] = useState(emptyClipboard);
@@ -161,7 +170,7 @@ export function useHomepageAvatar() {
     try {
       const result = await readAvailability(signal, attempt.attemptId);
       if (active.current !== attempt) return false;
-      setConnectionTimeoutMs(result.available ? avatarConnectionTimeoutMs(result.connectionTimeoutMs) : null);
+      setAvailability(toVoiceAvailability(result));
       if (result.attemptStatus === 'current' && result.available) return true;
       finish(result.attemptStatus === 'changed' ? 'corpus-changed' : 'disconnected');
     } catch {
@@ -171,21 +180,19 @@ export function useHomepageAvatar() {
   }, [finish]);
 
   useEffect(() => {
-    const availability = new AbortController();
-    void readAvailability(availability.signal)
+    const request = new AbortController();
+    void readAvailability(request.signal)
       .then((result) => {
-        if (!availability.signal.aborted && result?.available === true) {
-          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
-        }
+        if (!request.signal.aborted) setAvailability(toVoiceAvailability(result));
       })
       .catch(() => {
-        // The static preview and fallback links remain available.
+        if (!request.signal.aborted) setAvailability('unavailable');
       });
 
     const onPageHide = () => finish('ended');
     window.addEventListener('pagehide', onPageHide);
     return () => {
-      availability.abort();
+      request.abort();
       window.removeEventListener('pagehide', onPageHide);
       finish();
     };
@@ -193,31 +200,32 @@ export function useHomepageAvatar() {
 
   useEffect(() => {
     if (state !== 'corpus-changed' || available) return;
-    const availability = new AbortController();
+    const request = new AbortController();
     let timer: number | undefined;
     const check = async () => {
       try {
-        const signal = AbortSignal.any([availability.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
         const result = await readAvailability(signal);
-        if (availability.signal.aborted) return;
+        if (request.signal.aborted) return;
         if (result.available) {
-          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
+          setAvailability(toVoiceAvailability(result));
           return;
         }
       } catch {
         // Keep the fallback links available while maintenance is in progress.
       }
-      if (!availability.signal.aborted) timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
+      if (!request.signal.aborted) timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
     };
     timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
     return () => {
-      availability.abort();
+      request.abort();
       window.clearTimeout(timer);
     };
   }, [available, state]);
 
   async function start() {
-    if (active.current || connectionTimeoutMs === null || !videoSlot.current) return;
+    if (active.current || !available || !videoSlot.current) return;
+    const connectionTimeoutMs = availability;
     if (!navigator.mediaDevices?.getUserMedia) {
       setState('unavailable');
       return;
@@ -270,7 +278,7 @@ export function useHomepageAvatar() {
       if (!response.ok) {
         if (canConnect()) {
           if (response.status === 409) {
-            setConnectionTimeoutMs(null);
+            setAvailability('unavailable');
             finish('corpus-changed');
           } else {
             finish(response.status === 429 ? 'capacity' : 'unavailable');
@@ -435,7 +443,7 @@ export function useHomepageAvatar() {
   }
 
   return {
-    available,
+    availability: available ? 'available' : availability,
     state,
     canResumeAudio,
     cards: clipboard.result?.cards ?? [],

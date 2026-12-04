@@ -40,6 +40,9 @@ export default function HeroAvatarPreview() {
   }, []);
   const starting = guide.state === 'permission' || guide.state === 'connecting';
   const active = starting || guide.state === 'ready';
+  const available = guide.availability === 'available';
+  const status = guide.availability === 'checking' ? 'Checking voice availability…' :
+    voiceStatus[available || guide.state === 'corpus-changed' ? guide.state : 'unavailable'];
   const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Start voice guide';
 
   return (
@@ -73,36 +76,38 @@ export default function HeroAvatarPreview() {
               aria-hidden="true"
             />
           </div>
-          <p className={styles.previewStatus} role="status">
-            <span>{voiceStatus[guide.available || guide.state === 'corpus-changed' ? guide.state : 'unavailable']}</span>
+          <p
+            className={styles.previewStatus}
+            role="status"
+            data-reserve={guide.state === 'preview' ? voiceStatus.unavailable : undefined}
+          >
+            <span>{status}</span>
           </p>
-          {guide.available && (
-            <>
-              {!active && (
-                <p className={styles.guideDisclosure}>
-                  Anam processes your microphone audio so the AI guide can respond. Recording and transcripts are disabled.{' '}
-                  <Link href="/privacy/">Privacy notice</Link>
-                </p>
-              )}
-              <div className={styles.guideControls}>
-                <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
-                  {actionLabel}
+          <div className={!available ? styles.guideActionsHidden : undefined}>
+            {!active && (
+              <p className={styles.guideDisclosure}>
+                Anam processes your microphone audio so the AI guide can respond. Recording and transcripts are disabled.{' '}
+                <Link href="/privacy/">Privacy notice</Link>
+              </p>
+            )}
+            <div className={styles.guideControls}>
+              <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
+                {actionLabel}
+              </button>
+              {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
+              {guide.cards.length > 0 && !guide.clipboardDeferred && (
+                <button
+                  ref={clipboardAction}
+                  type="button"
+                  aria-expanded={guide.clipboardOpen}
+                  aria-controls={clipboardId}
+                  onClick={guide.toggleClipboard}
+                >
+                  {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
                 </button>
-                {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
-                {guide.cards.length > 0 && !guide.clipboardDeferred && (
-                  <button
-                    ref={clipboardAction}
-                    type="button"
-                    aria-expanded={guide.clipboardOpen}
-                    aria-controls={clipboardId}
-                    onClick={guide.toggleClipboard}
-                  >
-                    {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+              )}
+            </div>
+          </div>
           <AvatarClipboard id={clipboardId} cards={guide.clipboardOpen ? guide.cards : []} />
           <ul className={styles.guideLinks}>
             <li><Link href="/services/">Services</Link></li>
