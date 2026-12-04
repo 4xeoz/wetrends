@@ -3,9 +3,9 @@ import type { ClipboardResourceCard } from '@/lib/homepage-avatar/contract';
 import placement from './avatar-clipboard.module.css';
 import styles from './hero.module.css';
 
-export default function AvatarClipboard({ cards }: { cards: ClipboardResourceCard[] }) {
+export default function AvatarClipboard({ id, cards }: { id: string; cards: ClipboardResourceCard[] }) {
   return (
-    <div aria-live="polite">
+    <div id={id} aria-live="polite">
       {cards.length > 0 && (
         <section className={`${styles.clipboard} ${placement.panel}`} aria-label="Clipboard">
           <h3>Clipboard</h3>

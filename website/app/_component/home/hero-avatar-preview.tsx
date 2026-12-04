@@ -8,6 +8,8 @@ import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avat
 import { useHomepageAvatarPlacement } from './use-homepage-avatar-placement';
 import styles from './hero.module.css';
 
+const clipboardId = 'homepage-avatar-clipboard';
+
 const voiceStatus: Record<HomepageAvatarState, string> = {
   preview: 'Start a voice conversation in English.',
   permission: 'Allow microphone access to continue.',
@@ -77,10 +79,20 @@ export default function HeroAvatarPreview() {
                   {actionLabel}
                 </button>
                 {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
+                {guide.cards.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={guide.clipboardOpen}
+                    aria-controls={clipboardId}
+                    onClick={guide.toggleClipboard}
+                  >
+                    {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
+                  </button>
+                )}
               </div>
             </>
           )}
-          <AvatarClipboard cards={guide.cards} />
+          <AvatarClipboard id={clipboardId} cards={guide.clipboardOpen ? guide.cards : []} />
           <ul className={styles.guideLinks}>
             <li><Link href="/services/">Services</Link></li>
             <li><Link href="/case-studies/">Case studies</Link></li>

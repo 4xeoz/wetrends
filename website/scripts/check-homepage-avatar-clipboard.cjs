@@ -39,8 +39,10 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;
     let resourceRequests = 0;
+    let voiceStarts = 0;
     page.on('request', (request) => {
       if (request.url() === `${origin}/api/homepage-avatar/resources/`) resourceRequests += 1;
+      if (request.url() === `${origin}/api/homepage-avatar/session/` && request.method() === 'POST') voiceStarts += 1;
     });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -56,8 +58,17 @@ async function main() {
 
       const fetch = window.fetch.bind(window);
       window.fetch = async (url, options) => {
-        if (url !== '/api/homepage-avatar/resources/' ||
-          JSON.parse(options.body).correlationId !== 'held-older-turn') return fetch(url, options);
+        if (url !== '/api/homepage-avatar/resources/') return fetch(url, options);
+        const { correlationId } = JSON.parse(options.body);
+        if (correlationId === 'reissued-clipboard-links') {
+          const response = await fetch(url, options);
+          if (!response.ok) return response;
+          const result = await response.json();
+          // The same verified cards can arrive in a different order with refreshed navigation links.
+          const cards = result.cards.reverse().map((card) => ({ ...card, href: `${card.href}&reissued=1` }));
+          return Response.json({ ...result, cards });
+        }
+        if (correlationId !== 'held-older-turn') return fetch(url, options);
 
         // Deliver the real route result late, even though the homepage cancels its fetch.
         const response = await fetch(url, { ...options, signal: undefined });
@@ -229,8 +240,89 @@ async function main() {
     assert.equal(await contact.getAttribute('href'), '/#contact');
     await contact.click();
     await page.waitForURL(`${origin}/#contact`);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(origin);
+    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await status.getByText('Ready. Ask a question in English.').waitFor();
+    const startsBeforeControls = voiceStarts;
+    const hideClipboard = guide.getByRole('button', { name: 'Hide Clipboard', exact: true });
+    const showClipboard = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
+    assert.equal(await showClipboard.count(), 0, 'An empty Clipboard has no open action');
+
+    const pairedCards = {
+      query: 'Do you design websites for education clients, and what web design services do you offer?',
+      candidateResourceIds: ['case:nopeca', 'service:web-design'],
+    };
+    assert.match(await ask({ correlationId: 'first-clipboard-cards', ...pairedCards }), /help parents understand the offer/);
+    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    assert.equal(await hideClipboard.getAttribute('aria-expanded', { timeout: 3000 }), 'true');
+    await hideClipboard.click();
+    await clipboard.waitFor({ state: 'hidden' });
+    assert.equal(await showClipboard.getAttribute('aria-expanded'), 'false');
+    assert.equal(await showClipboard.evaluate((button) => document.activeElement === button), true);
+
+    await scrollToServices(page);
+    assert.equal(await clipboard.count(), 0, 'Scrolling preserves the collapsed Clipboard');
+    await page.keyboard.press('Enter');
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
+    await openCard(/Web Design/, '/services/web-design/');
+    assert.equal(await hideClipboard.evaluate((button) => document.activeElement === button), true);
+    await page.keyboard.press('Space');
+    await clipboard.waitFor({ state: 'hidden' });
+
+    const brandIdentity = {
+      query: 'Can you explain your brand identity and logo design services?',
+      candidateResourceIds: ['service:brand-identity'],
+    };
+    assert.match(await page.evaluate((request) => window.clipboardJourney.tool(request), {
+      correlationId: 'first-clipboard-cards',
+      toolCallId: 'same-turn-different-clipboard-cards',
+      ...brandIdentity,
+    }), /Brand Identity/i);
+    await showClipboard.waitFor();
+    assert.equal(await clipboard.count(), 0, 'Even different approved resources do not reverse a collapse in the same turn');
+
+    assert.match(await ask({ correlationId: 'reissued-clipboard-links', ...pairedCards }), /help parents understand the offer/);
+    await showClipboard.waitFor();
+    assert.equal(await clipboard.count(), 0, 'The same resources stay hidden when reordered or given different links in a later turn');
+    await showClipboard.click();
+    const refreshedLinks = clipboard.getByRole('link');
+    assert.equal(await refreshedLinks.count(), 2);
+    assert.match(await refreshedLinks.first().textContent(), /Web Design/);
+    assert.match(await refreshedLinks.first().getAttribute('href'), /&reissued=1$/);
+    await hideClipboard.click();
+
+    assert.match(await ask({ correlationId: 'subset-of-clipboard-cards', query: educationQuery }), /help parents understand the offer/);
+    await showClipboard.waitFor();
+    assert.equal(await clipboard.count(), 0, 'A subset of previously shown cards contains no new resources');
+    await showClipboard.click();
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
+    assert.equal(await clipboard.getByRole('link').count(), 1, 'Manual reopening shows only the current turn’s cards');
+    await hideClipboard.click();
+
+    assert.match(await ask({ correlationId: 'later-new-clipboard-card', ...brandIdentity }), /Brand Identity/i);
+    await openCard(/Brand Identity/, '/services/brand-identity/');
+    await hideClipboard.click();
+    assert.match(await page.evaluate((request) => window.clipboardJourney.tool(request), {
+      correlationId: 'later-new-clipboard-card',
+      toolCallId: 'another-result-in-later-clipboard-turn',
+      ...pairedCards,
+    }), /help parents understand the offer/);
+    await showClipboard.waitFor();
+    assert.equal(await clipboard.count(), 0, 'A later turn can automatically reopen Clipboard at most once');
+
+    assert.match(await ask({ correlationId: 'empty-after-clipboard-collapse', query: admissionsQuery }), noMatch);
+    await showClipboard.waitFor({ state: 'hidden' });
+    assert.equal(await clipboard.count(), 0);
+    await status.getByText('Ready. Ask a question in English.').waitFor();
+    assert.equal(voiceStarts, startsBeforeControls, 'Clipboard controls and scrolling keep the same voice attempt');
+    await close.click();
+    await status.getByText('Voice conversation ended.').waitFor();
+
     assert.equal(providerRequests, 0);
     console.log('PASS homepage Clipboard opens left on desktop and above on mobile without moving focus, preserves Hero cards, and excludes stale or unapproved results');
+    console.log('PASS homepage Clipboard stays collapsed for repeated or same-turn cards, reopens for new verified resources, and preserves the voice attempt');
   } finally {
     await browser.close();
   }

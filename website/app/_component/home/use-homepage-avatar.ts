@@ -28,6 +28,13 @@ type Availability = {
   attemptStatus?: 'current' | 'changed' | 'unavailable';
 };
 
+type ClipboardState = {
+  result: { turnId: string; cards: ClipboardResourceCard[] } | null;
+  dismissal: { turnId: string; sourceIds: Set<string> } | null;
+};
+
+const emptyClipboard: ClipboardState = { result: null, dismissal: null };
+
 type Attempt = {
   video: HTMLVideoElement;
   abort: AbortController;
@@ -114,7 +121,7 @@ export function useHomepageAvatar() {
   const available = connectionTimeoutMs !== null;
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
-  const [cards, setCards] = useState<ClipboardResourceCard[]>([]);
+  const [clipboard, setClipboard] = useState(emptyClipboard);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
 
@@ -124,7 +131,7 @@ export function useHomepageAvatar() {
     active.current = null;
     releaseAttempt(attempt);
     if (result) {
-      setCards([]);
+      setClipboard(emptyClipboard);
       setCanResumeAudio(false);
       setState(result);
     }
@@ -216,6 +223,9 @@ export function useHomepageAvatar() {
     };
     active.current = attempt;
     const isCurrent = () => active.current === attempt;
+    const clearClipboardCards = () => {
+      setClipboard((current) => current.result ? { ...current, result: null } : current);
+    };
     setState('permission');
 
     try {
@@ -314,7 +324,7 @@ export function useHomepageAvatar() {
             attempt.turnId = id;
           }
           attempt.toolRequest?.abort();
-          setCards([]);
+          clearClipboardCards();
         },
         async findPublicResources(call) {
           const isCurrentTurn = () => isCurrent() && attempt.ready && Boolean(attempt.turnId) &&
@@ -323,7 +333,7 @@ export function useHomepageAvatar() {
           if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
           attempt.toolCalls.add(call.toolCallId);
           attempt.toolRequest?.abort();
-          setCards([]);
+          clearClipboardCards();
           const controller = new AbortController();
           attempt.toolRequest = controller;
 
@@ -348,7 +358,16 @@ export function useHomepageAvatar() {
             if (
               result?.sessionId === call.sessionId && result.toolCallId === call.toolCallId &&
               result.correlationId === call.correlationId && typeof result.facts === 'string') {
-              setCards(result.cards);
+              const { cards } = result;
+              const turnId = call.correlationId;
+              setClipboard(({ dismissal }) => {
+                const hasNewResource = dismissal && dismissal.turnId !== turnId &&
+                  cards.some((card) => !dismissal.sourceIds.has(card.sourceId));
+                return {
+                  result: cards.length > 0 ? { cards, turnId } : null,
+                  dismissal: hasNewResource ? null : dismissal,
+                };
+              });
               return result.facts;
             }
           } catch {
@@ -377,11 +396,24 @@ export function useHomepageAvatar() {
     }
   }
 
+  function toggleClipboard() {
+    setClipboard((current) => {
+      if (!current.result) return current;
+      const { turnId, cards } = current.result;
+      return {
+        ...current,
+        dismissal: current.dismissal ? null : { turnId, sourceIds: new Set(cards.map((card) => card.sourceId)) },
+      };
+    });
+  }
+
   return {
     available,
     state,
     canResumeAudio,
-    cards,
+    cards: clipboard.result?.cards ?? [],
+    clipboardOpen: clipboard.result !== null && clipboard.dismissal === null,
+    toggleClipboard,
     videoSlot,
     start,
     close: () => finish(active.current?.ready ? 'ended' : 'cancelled'),
