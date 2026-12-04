@@ -31,8 +31,9 @@ async function expectCornerClipboard(page, guide, clipboard, close, placement) {
 }
 
 async function checkHeroClipboardExpansion(browser) {
-  for (const viewport of [
+  for (const { firstVisit = false, ...viewport } of [
     { width: 1440, height: 900 }, { width: 1200, height: 900 }, { width: 1199, height: 900 },
+    { width: 320, height: 900, firstVisit: true }, { width: 390, height: 900, firstVisit: true },
     { width: 390, height: 844 }, { width: 320, height: 568 },
   ]) {
     const mobile = viewport.width < 1024;
@@ -42,7 +43,9 @@ async function checkHeroClipboardExpansion(browser) {
       await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       await page.addInitScript(installClipboardSubstitute);
       await page.goto(origin);
-      await page.getByRole('button', { name: 'Decline', exact: true }).click();
+      const analytics = page.getByRole('complementary', { name: 'Analytics preference' });
+      await analytics.waitFor();
+      if (!firstVisit) await analytics.getByRole('button', { name: 'Decline', exact: true }).click();
       const heading = page.getByRole('heading', { level: 1 });
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
       const close = guide.getByRole('button', { name: 'Close voice guide' });
@@ -55,10 +58,18 @@ async function checkHeroClipboardExpansion(browser) {
       });
       await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'hero' && scrollY === 0);
       await close.evaluate((button) => button.focus({ preventScroll: true }));
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const documentElement = await page.locator('html').elementHandle();
       const visiblePlayer = await player.elementHandle();
-      const bounds = () => Promise.all([heading.boundingBox(), player.boundingBox(), close.boundingBox()]);
+      const closeButton = await close.elementHandle();
+      // On a short screen the start click can briefly scroll the player into the corner.
+      // Compare against the fully laid-out Hero control after that return.
+      await page.waitForFunction(({ video, button }) => {
+        const avatar = video.getBoundingClientRect();
+        const control = button.getBoundingClientRect();
+        return control.width === control.height && Math.abs(avatar.bottom - control.bottom - 10) < 1;
+      }, { video: visiblePlayer, button: closeButton });
+      const elements = [await heading.elementHandle(), visiblePlayer, closeButton];
+      const bounds = () => page.evaluate((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()), elements);
       const before = await bounds();
       const beforeServices = await page.locator('#subhero').boundingBox();
 
@@ -110,9 +121,28 @@ async function checkHeroClipboardExpansion(browser) {
         'Opening Clipboard preserves the current document and scroll position');
       assert.equal(await player.evaluate((video, original) => video === original, visiblePlayer), true);
       assert.equal(await close.evaluate((button) => document.activeElement === button), true);
-      await close.click({ trial: true, timeout: 5_000 });
       const nopeca = clipboard.getByRole('link', { name: /Nopeca/ });
       const webDesign = clipboard.getByRole('link', { name: /Web Design/ });
+      if (firstVisit) {
+        const hide = guide.getByRole('button', { name: 'Hide Clipboard' });
+        for (const control of [hide, nopeca]) {
+          const hit = await control.evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            const target = document.elementFromPoint(x + width / 2, y + height / 2);
+            const cover = target?.closest('[aria-label]');
+            return {
+              reachable: element.contains(target),
+              control: { x, y, width, height },
+              target: cover?.getAttribute('aria-label'),
+              targetTop: cover?.getBoundingClientRect().top,
+            };
+          });
+          assert.ok(hit.reachable, `${control} is reachable before analytics choice at ${viewport.width}px: ${JSON.stringify(hit)}`);
+        }
+        await hide.tap();
+        await guide.getByRole('button', { name: 'Show Clipboard' }).tap();
+      }
+      await close.click({ trial: true, timeout: 5_000 });
       await nopeca.click({ trial: true, timeout: 5_000 });
       await webDesign.click({ trial: true, timeout: 5_000 });
       await close.click();
@@ -170,7 +200,7 @@ async function checkHeroClipboardMotion(browser) {
           const heading = title.getBoundingClientRect();
           samples.push({
             time: performance.now(), avatarX: media.x, avatarY: media.y, scrollY,
-            copyX: action.getBoundingClientRect().x, titleWidth: heading.width,
+            copyX: action.getBoundingClientRect().x, titleX: heading.x, titleY: heading.y, titleWidth: heading.width,
             panel: visible, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           });
           requestAnimationFrame(sample);
@@ -251,6 +281,13 @@ async function checkHeroClipboardMotion(browser) {
         const revealed = horizontal ? panel?.width : panel?.height;
         return (revealed ?? 0) < 5 && (!horizontal || Math.abs(avatarX - x) < 2);
       }, { x: start.avatarX, horizontal: desktop }, { timeout: 4_000 });
+      if (!desktop) {
+        const frames = await page.evaluate(() => window.clipboardFrames);
+        const shifted = frames.find((sample) => ['avatarX', 'avatarY', 'titleX', 'titleY'].some((coordinate) =>
+          Math.abs(sample[coordinate] - start[coordinate]) >= 4));
+        assert.equal(shifted, undefined,
+          `The narrow Hero title and Avatar stay in place while Clipboard opens and closes: ${JSON.stringify({ start, shifted })}`);
+      }
       assert.equal(await show.evaluate((button) => document.activeElement === button), true);
       assert.equal(await guide.locator('video').evaluate((video, original) => video === original, player), true);
       assert.equal(await composer.inputValue(), 'Draft survives Clipboard motion');

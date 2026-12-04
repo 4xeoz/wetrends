@@ -36,8 +36,9 @@ declare global {
 }
 
 function guardPostHogTransport() {
-  // PostHog opt-out gates new captures. Its native batch and retry queues can
-  // still reach this transport after opt-out, including during pagehide.
+  // PostHog 1.413.3 sends batches, retries and pagehide requests through this
+  // transport and keeps the event object returned by before_send. Rerun the
+  // browser withdrawal regression for queued events when upgrading the SDK.
   const send = posthog._send_request.bind(posthog);
   posthog._send_request = (request) => {
     if (!canCapture()) return;
