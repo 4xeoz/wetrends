@@ -160,7 +160,7 @@ async function openAnalyticsPage(browser) {
     viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`,
   });
-  const requests = { ga: [], ph: [], gaTags: 0, failed: null, retry: false, failAfterGrant: null, releaseFailure: null, paths: [] };
+  const requests = { ga: [], ph: [], gaTags: 0, failed: null, retry: false, tagResponse: null, failAfterGrant: null, releaseFailure: null, paths: [] };
   try {
     // Exercise the capture path that PostHog uses for a website visitor.
     await page.addInitScript(() => {
@@ -172,6 +172,7 @@ async function openAnalyticsPage(browser) {
       const target = new URL(request.url());
       if (target.hostname === 'www.googletagmanager.com' && target.pathname === '/gtag/js') {
         requests.gaTags += 1;
+        if (requests.tagResponse) await requests.tagResponse;
         return route.fulfill({ contentType: 'text/javascript', body: gaTag });
       }
       if (target.hostname === 'www.google-analytics.com') {
@@ -219,6 +220,8 @@ async function waitForNetwork(requests, matches, description) {
 
 async function checkAnalytics(browser) {
   const { page, requests } = await openAnalyticsPage(browser);
+  let releaseTag;
+  requests.tagResponse = new Promise((resolve) => { releaseTag = resolve; });
   try {
     assert.equal((await page.goto(origin, { waitUntil: 'domcontentloaded' })).status(), 200);
     const privacy = page.getByRole('button', { name: 'Privacy choices' });
@@ -249,10 +252,13 @@ async function checkAnalytics(browser) {
     assert.deepEqual(disposition(requests), { ga: 0, ph: 0, tags: 0, phRequests: 0 });
     assert.deepEqual(await browserState(), noIdentifiers(null));
     await firstAllow.press('Enter');
-    await waitForNetwork(requests, () => requests.gaTags === 1, 'The GA library loads after first grant');
+    await waitForNetwork(requests, () => requests.gaTags === 1, 'First grant requests the GA library');
     await action();
-    await waitForNetwork(requests, () => requests.ph.some(({ event }) => event === 'start_quote') && requests.ga.includes('start_quote'),
-      'First grant activates both analytics providers');
+    await waitForNetwork(requests, () => requests.ph.some(({ event }) => event === '$pageview') &&
+      requests.ph.some(({ event }) => event === 'start_quote'), 'First grant activates PostHog');
+    releaseTag();
+    await waitForNetwork(requests, () => requests.ga.includes('page_view') && requests.ga.includes('start_quote'),
+      'GA activates after its script loads and still tracks the permitted enquiry');
     const grantedState = await browserState();
     assert.equal(grantedState.consent, 'granted');
     assert.ok(grantedState.cookieIds.includes('_ga'), 'The loaded GA tag can set its normal identifier');
@@ -322,6 +328,7 @@ async function checkAnalytics(browser) {
       'An older request that failed after regrant cannot retry');
     console.log('PASS browser analytics network and storage follow first grant, withdrawal and regrant');
   } finally {
+    releaseTag();
     requests.releaseFailure?.();
     await page.close();
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PhoneOff, Volume2 } from 'lucide-react';
 import AvatarClipboard from './avatar-clipboard';
@@ -36,6 +36,7 @@ export default function HeroAvatarPreview() {
   const { heroSlot, surface, clipboardViewport } = useHomepageAvatarPlacement();
   const composer = useRef<HTMLFormElement>(null);
   const guide = useHomepageAvatar(composer, surface);
+  const [introSettled, setIntroSettled] = useState(false);
   const voiceAction = useRef<HTMLButtonElement>(null);
   const clipboardAction = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
@@ -64,14 +65,19 @@ export default function HeroAvatarPreview() {
           id="homepage-avatar-guide"
           className={styles.preview}
           aria-label="WeTrends AI guide"
+          data-avatar-intro-settled={introSettled ? '' : undefined}
           data-avatar-placement="hero"
           data-avatar-active={active}
           data-avatar-ready={ready}
+          onFocus={() => setIntroSettled(true)}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) setIntroSettled(true);
+          }}
         >
           <div className={styles.guideMedia}>
             <AvatarStandbyMedia preview={guide.preview} animated={standby} />
             <div
-              className={`${styles.videoSlot} ${ready ? styles.videoReady : ''}`}
+              className={`${styles.videoSlot} ${guide.hasLiveFrame ? styles.videoReady : ''}`}
               ref={guide.videoSlot}
               aria-hidden="true"
             />
@@ -123,7 +129,11 @@ export default function HeroAvatarPreview() {
                   className={styles.voiceAction}
                   ref={voiceAction}
                   type="button"
-                  onClick={active ? guide.close : guide.start}
+                  onClick={() => {
+                    setIntroSettled(true);
+                    if (active) guide.close();
+                    else void guide.start();
+                  }}
                   title={ready ? 'End call' : undefined}
                 >
                   <span className={ready ? 'sr-only' : undefined}>{actionLabel}</span>

@@ -4,6 +4,8 @@ import type { AnalyticsEventName, AnalyticsEventProperties } from "./events";
 const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || "unknown-site";
 export const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
 const postHogEventConsent = new WeakMap<object, number>();
+const internalRoutes = ["/me", "/sign-in"];
+let pendingGoogleEvents: [AnalyticsEventName, AnalyticsEventProperties][] = [];
 let analyticsEnabled = false;
 let consentRevision = 0;
 let lastPostHogPageview = "";
@@ -42,9 +44,9 @@ function guardPostHogTransport() {
     const revision = consentRevision;
     const callback = request.callback;
     if (request.timestampMode === "capture-body" && request.data) {
-      const batch = Array.isArray(request.data);
-      const events = (Array.isArray(request.data) ? request.data : [request.data])
-        .filter((event) => postHogEventConsent.get(event) === revision);
+      const { data } = request;
+      const batch = Array.isArray(data);
+      const events = (batch ? data : [data]).filter((event) => postHogEventConsent.get(event) === revision);
       if (!events.length) return;
       request = { ...request, data: batch ? events : events[0] };
     }
@@ -144,7 +146,9 @@ function startPostHog() {
 function configureGoogleTag() {
   if (!GA_MEASUREMENT_ID || !googleTagReady || !canCapture() || googleTagConfigured) return;
   googleTagConfigured = true;
-  window.gtag = (...args: unknown[]) => window.dataLayer?.push(args);
+  window.gtag = function () {
+    window.dataLayer?.push(arguments);
+  };
   window.gtag("js", new Date());
   window.gtag("config", GA_MEASUREMENT_ID, { anonymize_ip: true, send_page_view: false });
 }
@@ -156,6 +160,7 @@ export function setAnalyticsEnabled(enabled: boolean) {
   if (!enabled) {
     lastPostHogPageview = "";
     lastGooglePageview = "";
+    pendingGoogleEvents = [];
     return;
   }
 
@@ -187,24 +192,39 @@ export function withdrawAnalytics() {
 export function onGoogleTagReady() {
   googleTagReady = true;
   configureGoogleTag();
-  if (canCapture()) captureGooglePageview(window.location.href.split("#")[0]);
+  if (!canCapture()) return;
+  const url = new URL(window.location.href);
+  url.hash = "";
+  url.search = url.searchParams.toString();
+  captureGooglePageview(url.href);
+  for (const event of pendingGoogleEvents) window.gtag?.("event", ...event);
+  pendingGoogleEvents = [];
 }
 
 export function trackEvent(name: AnalyticsEventName, properties?: AnalyticsEventProperties) {
   if (!canCapture()) return;
   if (posthog.__loaded) posthog.capture(name, properties);
-  if (googleTagConfigured) window.gtag?.("event", name, properties ?? {});
+  if (!GA_MEASUREMENT_ID) return;
+  if (googleTagConfigured) {
+    window.gtag?.("event", name, properties ?? {});
+  } else {
+    pendingGoogleEvents.push([name, properties ?? {}]);
+  }
+}
+
+function canTrackPageview(pathname: string) {
+  return !isPrivateClientPath(pathname) && !internalRoutes.some((route) => pathname.startsWith(route));
 }
 
 function captureGooglePageview(url: string) {
   const pathname = new URL(url).pathname;
-  if (!googleTagConfigured || url === lastGooglePageview || /^\/(?:me|sign-in)/.test(pathname)) return;
+  if (!googleTagConfigured || url === lastGooglePageview || !canTrackPageview(pathname)) return;
   lastGooglePageview = url;
   window.gtag?.("event", "page_view", { page_location: url, page_path: pathname });
 }
 
 export function capturePageview(url: string) {
-  if (!canCapture() || isPrivateClientUrl(url)) return;
+  if (!canCapture() || !canTrackPageview(new URL(url).pathname)) return;
   if (posthog.__loaded && url !== lastPostHogPageview) {
     lastPostHogPageview = url;
     posthog.capture("$pageview", { $current_url: url });

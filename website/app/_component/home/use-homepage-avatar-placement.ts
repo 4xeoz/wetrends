@@ -134,7 +134,7 @@ export function useHomepageAvatarPlacement() {
     const resize = new ResizeObserver(schedule);
     resize.observe(slot);
     resize.observe(document.body);
-    // Removing the inline notice can shift the centered Hero slot without resizing it or the document.
+    // The inline notice can appear after hydration without resizing the Hero slot or document.
     if (analyticsSlot) resize.observe(analyticsSlot, { box: 'border-box' });
     if (clipboard) resize.observe(clipboard);
     const content = new MutationObserver((changes) => {

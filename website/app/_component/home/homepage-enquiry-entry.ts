@@ -1,4 +1,5 @@
 export const analyticsChoiceSelector = '[data-analytics-choice]';
+export const analyticsFocusSelector = `${analyticsChoiceSelector}, [data-analytics-focus-return]`;
 
 declare global {
   interface Window {
@@ -26,10 +27,13 @@ export const homepageEnquiryEntryScript = `(() => {
   const scrollKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
   const options = { signal: listeners.signal, passive: true, capture: true };
   function cancelForInput(event) {
-    const choice = event.target instanceof Element && event.target.closest('${analyticsChoiceSelector}');
+    const target = event.target instanceof Element ? event.target : null;
+    const choice = target?.closest('${analyticsChoiceSelector}');
     if (event.type === 'keydown') {
       if (!scrollKeys.includes(event.key) || (choice && event.key === ' ')) return;
-    } else if (choice && (event.type === 'pointerdown' || event.type === 'focusin')) {
+    } else if (choice && event.type === 'pointerdown') {
+      return;
+    } else if (event.type === 'focusin' && target?.closest('${analyticsFocusSelector}')) {
       return;
     }
     entry.finish();

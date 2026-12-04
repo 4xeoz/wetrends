@@ -2,21 +2,18 @@
 
 import Script from "next/script";
 import Link from "next/link";
-import { Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref,
+} from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   capturePageview, GA_MEASUREMENT_ID, isPrivateClientPath, onGoogleTagReady, setAnalyticsEnabled, withdrawAnalytics,
 } from "@/lib/analytics/posthog";
 
-/**
- * Routes that are us, not visitors. The admin dashboard and the sign-in page
- * are only ever hit by the people who run the site, so counting them inflates
- * pageviews and pollutes every funnel with internal traffic.
- */
-const INTERNAL_ROUTES = ['/me', '/sign-in'];
-
 const CONSENT_KEY = "wetrends_analytics_consent";
-type AnalyticsConsent = "granted" | "denied" | null;
+const PRIVACY_CHOICES_ID = "analytics-privacy-choices";
+type AnalyticsChoice = "granted" | "denied";
+type AnalyticsConsent = AnalyticsChoice | null;
 
 function subscribeToConsent(onChange: () => void) {
   window.addEventListener(CONSENT_KEY, onChange);
@@ -34,7 +31,15 @@ function useAnalyticsConsent() {
 
 export function HomepageAnalyticsNotice() {
   const consent = useAnalyticsConsent();
-  return consent === null ? <AnalyticsNotice inline /> : null;
+  const [dismissed, setDismissed] = useState(false);
+
+  useLayoutEffect(() => {
+    if (dismissed) document.getElementById(PRIVACY_CHOICES_ID)?.focus({ preventScroll: true });
+  }, [dismissed]);
+
+  // Keep the notice's space for the rest of this visit so the Hero stays put.
+  if (consent !== null && !dismissed) return null;
+  return <AnalyticsNotice inline dismissed={dismissed} onChoice={() => setDismissed(true)} />;
 }
 
 function clearAnalyticsIdentifiers() {
@@ -66,7 +71,6 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     if (!enabled || !pathname) return;
-    if (INTERNAL_ROUTES.some((route) => pathname.startsWith(route))) return;
 
     const query = searchParams.toString();
     const url = query ? `${window.origin}${pathname}?${query}` : `${window.origin}${pathname}`;
@@ -78,7 +82,7 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
   return null;
 }
 
-function chooseConsent(next: Exclude<AnalyticsConsent, null>) {
+function chooseConsent(next: AnalyticsChoice) {
   if (next === "denied") {
     withdrawAnalytics();
     clearAnalyticsIdentifiers();
@@ -87,10 +91,49 @@ function chooseConsent(next: Exclude<AnalyticsConsent, null>) {
   window.dispatchEvent(new Event(CONSENT_KEY));
 }
 
-function AnalyticsNotice({ inline = false }: { inline?: boolean }) {
+function AnalyticsChoiceButtons({ choose, declineRef }: {
+  choose: (choice: AnalyticsChoice) => void;
+  declineRef?: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <>
+      <button
+        ref={declineRef}
+        type="button"
+        onClick={() => choose("denied")}
+        className="min-h-11 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
+      >
+        Decline
+      </button>
+      <button
+        type="button"
+        onClick={() => choose("granted")}
+        className="min-h-11 rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
+      >
+        Allow analytics
+      </button>
+    </>
+  );
+}
+
+function AnalyticsNotice({ inline = false, dismissed = false, onChoice }: {
+  inline?: boolean;
+  dismissed?: boolean;
+  onChoice?: () => void;
+}) {
+  function choose(next: AnalyticsChoice) {
+    chooseConsent(next);
+    if (onChoice) {
+      onChoice();
+    } else {
+      requestAnimationFrame(() => document.getElementById(PRIVACY_CHOICES_ID)?.focus({ preventScroll: true }));
+    }
+  }
+
   return (
     <aside
       aria-label="Analytics preference"
+      inert={dismissed}
       className={inline
         ? "mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
         : "fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"}
@@ -99,27 +142,14 @@ function AnalyticsNotice({ inline = false }: { inline?: boolean }) {
         We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
         <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
       </p>
-      <div data-analytics-choice className="mt-4 flex shrink-0 gap-2 sm:mt-0">
-        <button
-          type="button"
-          onClick={() => chooseConsent("denied")}
-          className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
-        >
-          Decline
-        </button>
-        <button
-          type="button"
-          onClick={() => chooseConsent("granted")}
-          className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
-        >
-          Allow analytics
-        </button>
+      <div data-analytics-choice className="mt-4 flex shrink-0 flex-wrap gap-2 sm:mt-0">
+        <AnalyticsChoiceButtons choose={choose} />
       </div>
     </aside>
   );
 }
 
-function AnalyticsPreferenceDialog({ consent }: { consent: Exclude<AnalyticsConsent, null> }) {
+function AnalyticsPreferenceDialog({ consent }: { consent: AnalyticsChoice }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const decline = useRef<HTMLButtonElement>(null);
@@ -129,7 +159,7 @@ function AnalyticsPreferenceDialog({ consent }: { consent: Exclude<AnalyticsCons
     decline.current?.focus({ preventScroll: true });
   }
 
-  function choose(next: Exclude<AnalyticsConsent, null>) {
+  function choose(next: AnalyticsChoice) {
     chooseConsent(next);
     dialog.current?.close();
   }
@@ -138,7 +168,7 @@ function AnalyticsPreferenceDialog({ consent }: { consent: Exclude<AnalyticsCons
     <>
       <button
         ref={trigger}
-        id="analytics-privacy-choices"
+        id={PRIVACY_CHOICES_ID}
         data-analytics-focus-return
         type="button"
         aria-haspopup="dialog"
@@ -161,25 +191,11 @@ function AnalyticsPreferenceDialog({ consent }: { consent: Exclude<AnalyticsCons
           </Link>
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            ref={decline}
-            type="button"
-            onClick={() => choose("denied")}
-            className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10"
-          >
-            Decline
-          </button>
-          <button
-            type="button"
-            onClick={() => choose("granted")}
-            className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold hover:bg-[#A3244A]"
-          >
-            Allow analytics
-          </button>
+          <AnalyticsChoiceButtons choose={choose} declineRef={decline} />
           <button
             type="button"
             onClick={() => dialog.current?.close()}
-            className="rounded-full px-4 py-2 text-sm font-semibold text-white/75 hover:bg-white/10 hover:text-white"
+            className="min-h-11 rounded-full px-4 py-2 text-sm font-semibold text-white/75 hover:bg-white/10 hover:text-white"
           >
             Close
           </button>
