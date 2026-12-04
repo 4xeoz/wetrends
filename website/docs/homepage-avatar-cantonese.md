@@ -23,7 +23,7 @@ Anam documents Cantonese (`yue`) recognition as beta with its `anam` speech-to-t
    | Initial | 你哋做唔做網店㗎？ | The guide can confirm that WeTrends offers e-commerce work. |
    | Follow-up | 咁除咗網店，你哋有冇做 Next.js 應用程式？ | The guide keeps the Web Design context and can confirm that WeTrends offers Next.js applications. |
 
-   For each turn, check the recognised intent where a transient view is available, the audible facts, pronunciation, response language, and whether the expected Resource Card appears and opens `/services/web-design/`. Mark recognition as inferred if judged from the reply alone. Time from end of the spoken question to first audible answer and to the matching card. Record an absent response or card as such.
+   For each turn, check the recognised intent where a transient view is available, the audible facts, pronunciation, and response language. Mark recognition as inferred if judged from the reply alone. Time from the end of the spoken question to the first audible answer. The expected Clipboard state for these two turns is empty because the approved Web Design source supplies tool facts only. Record what the Clipboard actually shows. If a card appears, record its appearance time and destination.
 3. Close the voice guide and confirm the browser releases its microphone. Read back the exact Anam session by session ID. Match its `clientLabel`, Persona, key, and organisation to the run. Record its `endTime`, `exitStatus`, and effective recording and transcript status. If termination cannot be verified, mark it unknown. [Anam session readback](https://anam.ai/docs/api-reference/sessions/get-session)
 
 ## Evidence to keep
