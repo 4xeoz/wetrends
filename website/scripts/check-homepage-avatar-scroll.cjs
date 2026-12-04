@@ -143,7 +143,8 @@ async function openHomepage(browser, options, hash = '') {
 
           sessionId = attemptId;
           callbacks.onSessionId(sessionId);
-          callbacks.onReady(sessionId);
+          await callbacks.onReady(sessionId);
+          connection.readyAt = Date.now();
         },
         getSessionId() { return sessionId; },
         async stop() {
@@ -492,13 +493,13 @@ async function enquiryDoesNotRenewVoiceIdleDeadline(browser) {
   });
   await page.clock.install();
   await start.click();
-  const ready = guide.getByRole('status').getByText('Ready. Ask a question in English.');
-  await ready.waitFor();
-  const readyAt = await page.evaluate(() => Date.now());
+  const close = guide.getByRole('button', { name: 'Close voice guide' });
+  await close.waitFor();
+  const readyAt = await page.evaluate(() => window.avatarScroll.connections[0].readyAt);
 
   await page.clock.fastForward(35_000);
   await scrollToServices(page);
-  await expectCorner(guide, guide.getByRole('button', { name: 'Close voice guide' }));
+  await expectCorner(guide, close);
   const step = page.getByText('Step 1 of 4');
   await scrollIntoForm(page, step);
   await expectDocked(guide, step);
@@ -509,8 +510,8 @@ async function enquiryDoesNotRenewVoiceIdleDeadline(browser) {
 
   const elapsed = await page.evaluate((startTime) => Date.now() - startTime, readyAt);
   assert.ok(elapsed < 58_000, 'Scroll and type before the original idle deadline');
-  await page.clock.fastForward(58_000 - elapsed);
-  assert.equal(await ready.isVisible(), true, 'The silent call is still ready just before the 60-second deadline');
+  await page.clock.pauseAt(readyAt + 58_000);
+  assert.equal(await close.isVisible(), true, 'The silent call is still ready just before the 60-second deadline');
 
   const idle = guide.getByRole('status').getByText('The voice conversation ended after a period of silence.', { exact: false });
   const [closeNotice] = await Promise.all([
