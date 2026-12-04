@@ -21,7 +21,7 @@
   flex: 1;
   align-content: center;
   align-items: center;
-  grid-template-areas: "copy" "analytics" "guide";
+  grid-template-areas: "copy" "guide" "analytics";
   width: min(100%, 1472px);
   margin-inline: auto;
   padding: 26px clamp(18px, 4.25vw, 65px) calc(26px + var(--avatar-hero-clipboard-height));
@@ -35,6 +35,11 @@
 
 .analyticsSlot { grid-area: analytics; display: flow-root; }
 .analyticsSlot > * { margin-top: 24px; }
+.analyticsSlot > [inert] { opacity: 0; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .analyticsSlot > * { transition: opacity 180ms ease, visibility 180ms; }
+}
 
 .guideSlot {
   grid-area: guide;

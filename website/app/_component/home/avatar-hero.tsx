@@ -56,10 +56,10 @@ export default function AvatarHero() {
             </Link>
           </div>
         </div>
+        <HeroAvatarPreview />
         <div className={styles.analyticsSlot}>
           <HomepageAnalyticsNotice />
         </div>
-        <HeroAvatarPreview />
       </div>
 
       <div className="relative z-10 flex justify-center pb-6">

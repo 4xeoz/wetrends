@@ -116,6 +116,112 @@ async function assertCaption(page, captions, words) {
   assert.equal(await captions.getByText(words, { exact: true }).isVisible(), true, await captions.textContent());
 }
 
+async function firstAnalyticsChoiceKeepsTheHeroAndVoiceSession(browser) {
+  const scenarios = [
+    { viewport: { width: 1440, height: 900 }, inputMethod: 'pointer' },
+    { viewport: { width: 390, height: 844 }, inputMethod: 'keyboard' },
+    { viewport: { width: 320, height: 568 }, inputMethod: 'touch' },
+  ];
+  for (const { viewport, inputMethod } of scenarios) {
+    for (const choice of ['Allow analytics', 'Decline']) {
+      const mobile = viewport.width < 768;
+      const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
+      try {
+        await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await page.addInitScript(installCaptionSubstitute);
+        assert.equal((await page.goto(origin)).status(), 200);
+        const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+        const title = page.getByRole('heading', { level: 1 });
+        const close = guide.getByRole('button', { name: 'Close voice guide' });
+        const input = guide.getByRole('textbox', { name: 'Type a question' });
+        const video = guide.locator('video');
+        const captions = guide.getByRole('region', { name: 'Live captions' });
+        const notice = page.getByRole('complementary', { name: 'Analytics preference' });
+        const option = notice.getByRole('button', { name: choice, exact: true });
+        await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+        await close.waitFor();
+        await page.waitForFunction((player) => player.videoWidth > 0, await video.elementHandle());
+        await emitCaption(page, { role: 'persona', id: 'before-choice', content: 'The same voice conversation continues.' });
+        await captions.getByText('The same voice conversation continues.', { exact: true }).waitFor();
+        await input.fill('An unsent question');
+        await option.scrollIntoViewIfNeeded();
+        if (inputMethod === 'keyboard') {
+          await notice.getByRole('link', { name: 'Privacy & cookies' }).focus();
+          await page.keyboard.press('Tab');
+          if (choice === 'Allow analytics') await page.keyboard.press('Tab');
+          assert.equal(await option.evaluate((button) => button === document.activeElement), true);
+        }
+        await page.evaluate(() => document.fonts.ready);
+        await settleScroll(page);
+
+        const label = `${choice} at ${viewport.width}px`;
+        if (mobile) {
+          const optionSize = await option.boundingBox();
+          assert.ok(optionSize.width >= 44 && optionSize.height >= 44, `${label} has a full touch target`);
+          const avatarBox = await guide.boundingBox();
+          const noticeBox = await notice.boundingBox();
+          assert.ok(noticeBox.y >= avatarBox.y + avatarBox.height || avatarBox.y >= noticeBox.y + noticeBox.height,
+            `${label} leaves the notice and guide separate: ${JSON.stringify({ avatarBox, noticeBox })}`);
+          const isClear = await option.evaluate((button) => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          });
+          assert.ok(isClear, `${label} keeps the analytics choice clear of other controls`);
+        }
+        const before = await page.evaluate(({ heading, avatar, player, button }) => {
+          const bounds = (element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height];
+          };
+          const sample = () => [scrollY, ...bounds(heading), ...bounds(avatar)];
+          const frames = [];
+          const probe = window.firstAnalyticsChoice = { document, player, stream: player.srcObject, frames };
+          button.addEventListener('click', () => {
+            const started = performance.now();
+            const capture = () => {
+              frames.push(sample());
+              if (performance.now() - started < 400) requestAnimationFrame(capture);
+              else probe.finished = true;
+            };
+            requestAnimationFrame(capture);
+          }, { once: true });
+          return sample();
+        }, { heading: await title.elementHandle(), avatar: await guide.elementHandle(),
+          player: await video.elementHandle(), button: await option.elementHandle() });
+
+        if (inputMethod === 'keyboard') await page.keyboard.press('Enter');
+        else if (inputMethod === 'touch') await option.tap();
+        else await option.click();
+        await notice.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => window.firstAnalyticsChoice?.finished);
+        const frames = await page.evaluate(() => window.firstAnalyticsChoice.frames);
+        for (const frame of frames) {
+          assert.ok(frame.every((value, index) => Math.abs(value - before[index]) < 2),
+            `${label} keeps scroll, title and Avatar stable: ${before} → ${frame}`);
+        }
+        assert.equal(await page.getByRole('button', { name: 'Privacy choices' })
+          .evaluate((button) => button === document.activeElement), true, `${label} leaves an operable focus target`);
+        assert.equal(await video.evaluate((player) => {
+          const { document: previousDocument, player: previousPlayer, stream } = window.firstAnalyticsChoice;
+          return document === previousDocument && player === previousPlayer && player.srcObject === stream &&
+            stream.getAudioTracks()[0]?.readyState === 'live' && window.captionSessions.length === 1;
+        }), true, `${label} preserves the document, player, audio stream and Voice session`);
+        assert.equal(await input.inputValue(), 'An unsent question');
+        assert.equal(await captions.getByText('The same voice conversation continues.', { exact: true }).isVisible(), true);
+        await emitCaption(page, { role: 'persona', id: 'before-choice', content: ' Still here.' });
+        await captions.getByText('The same voice conversation continues. Still here.', { exact: true }).waitFor();
+        await guide.getByRole('button', { name: 'Send', exact: true }).click();
+        await page.waitForFunction(() => window.sentQuestions[0]?.text === 'An unsent question');
+        await close.click();
+        await guide.getByText('Voice conversation ended.').waitFor();
+        console.log(`PASS first ${label} preserves the Hero, focus and Voice session`);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}
+
 async function sampleCaptionBackdrop(page, captions) {
   const { x, y, width } = await captions.boundingBox();
   // The top inset leaves a row of footage clear of caption glyphs.
@@ -706,6 +812,10 @@ async function main() {
       await stableCaptions(browser);
       return;
     }
+    if (process.argv.includes('--first-analytics-choice')) {
+      await firstAnalyticsChoiceKeepsTheHeroAndVoiceSession(browser);
+      return;
+    }
     await voiceInterruptionFreezesPreviousCaption(browser);
     await typedQuestionSupersedesPreviousCaptions(browser);
     await voiceOnsetWithoutCorrelationKeepsCaptionFrozen(browser);
@@ -713,6 +823,7 @@ async function main() {
     await visitorCanRetryAnUnansweredQuestion(browser);
     await staleToolRetiresOnlyItsOwnTypedSend(browser);
     await visitorSwitchesBetweenSpeechAndText(browser);
+    await firstAnalyticsChoiceKeepsTheHeroAndVoiceSession(browser);
     await stableCaptions(browser);
     await captionsTravelWithVoiceSession(browser);
     await captionsClearWithVoiceSession(browser);
