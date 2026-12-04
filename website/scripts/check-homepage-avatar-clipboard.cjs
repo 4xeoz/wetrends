@@ -682,6 +682,8 @@ async function checkDockedKeyboardControls(browser, viewport) {
     await page.addInitScript(installClipboardSubstitute);
     await page.addInitScript(installVisualKeyboard);
     await page.goto(origin);
+    // The development diagnostics portal can cover the fixed Privacy choices button.
+    await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
     const decline = page.getByRole('button', { name: 'Decline', exact: true });
     await decline.tap();
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
