@@ -203,6 +203,10 @@ The default homepage shows the centred Hero and floating analytics notice. With 
 
 The preview displays a fictional portrait originally generated for the WeTrends prototype with OpenAI ImageGen. The local WebP is carried over from `d27e1f0:website/public/images/prototype/avatar-guide.webp`. It represents the static preview while voice is unavailable. The guide links to Services, Case studies and the existing enquiry section. The Avatar Hero places the optional analytics notice in the layout so its controls can coexist with the guide links.
 
+As the visitor scrolls, the Website Avatar moves from the Hero to a compact guide in the lower-right corner. Near the enquiry form it moves to the top of the form card, above the step indicator. The compact guide offers the voice entry and its microphone notice before a call, then shows the live player and Close control during a call. Reverse scrolling retraces the path, and reduced motion switches directly between positions. The same guide, player, and Voice session continue across all three positions.
+
+Verified Resource Cards can open the Clipboard to the left of the corner guide on desktop and above it on mobile. The docked Clipboard sits inside the guide, with space reserved above the form steps. The Clipboard has its own Show and Hide controls. When an eligible result arrives with the mobile enquiry keyboard open, the form shows a notice and the Clipboard waits until the keyboard closes.
+
 ---
 
 ## 6. Signature "Wow" Effects

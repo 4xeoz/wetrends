@@ -5,7 +5,7 @@ import styles from './hero.module.css';
 
 export default function AvatarClipboard({ id, cards }: { id: string; cards: ClipboardResourceCard[] }) {
   return (
-    <div id={id} aria-live="polite">
+    <div id={id} aria-live="polite" className={placement.viewport}>
       {cards.length > 0 && (
         <section className={`${styles.clipboard} ${placement.panel}`} aria-label="Clipboard">
           <h3>Clipboard</h3>

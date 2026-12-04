@@ -9,7 +9,7 @@ function interpolate(from: number, to: number, progress: number) {
   return from + (to - from) * progress;
 }
 
-export function useHomepageAvatarPlacement() {
+export function useHomepageAvatarPlacement(clipboardId: string) {
   const heroSlot = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLElement>(null);
 
@@ -19,9 +19,11 @@ export function useHomepageAvatarPlacement() {
     if (!slot || !panel) return;
 
     const contactSlot = document.getElementById('homepage-avatar-contact-slot');
+    const clipboard = document.getElementById(clipboardId);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let contactWidth = 0;
+    let contactShellHeight = 0;
     let contactSizeChanged = true;
 
     const update = () => {
@@ -35,7 +37,9 @@ export function useHomepageAvatarPlacement() {
         // Measure the same panel at its docked width before painting the scroll position.
         panel.style.setProperty('--avatar-contact-width', `${contactWidth}px`);
         panel.dataset.avatarMeasuringContact = '';
-        contactSlot.style.setProperty('--avatar-contact-height', `${panel.getBoundingClientRect().height}px`);
+        const fullHeight = panel.getBoundingClientRect().height;
+        contactShellHeight = fullHeight - (clipboard?.getBoundingClientRect().height ?? 0);
+        contactSlot.style.setProperty('--avatar-contact-height', `${fullHeight}px`);
         delete panel.dataset.avatarMeasuringContact;
       }
 
@@ -45,7 +49,9 @@ export function useHomepageAvatarPlacement() {
       const distance = Math.min(window.scrollY, viewportHeight * 0.82 - hero.bottom);
       const progress = Math.min(1, Math.max(0, distance / (viewportHeight * 0.6)));
       const travel = reducedMotion.matches ? Number(progress >= 0.5) : progress;
-      const dockProgress = contact ? Math.min(1, Math.max(0, (viewportHeight * 0.9 - contact.top) / (viewportHeight * 0.3))) : 0;
+      const dockStart = viewportHeight * 0.9;
+      const dockEnd = Math.min(viewportHeight * 0.6, viewportHeight - cornerInset - contactShellHeight);
+      const dockProgress = contact ? Math.min(1, Math.max(0, (dockStart - contact.top) / (dockStart - dockEnd))) : 0;
       const dockTravel = reducedMotion.matches ? Number(dockProgress >= 0.5) : dockProgress;
 
       if (travel === 0 && dockTravel === 0) {
@@ -69,18 +75,19 @@ export function useHomepageAvatarPlacement() {
       }
 
       panel.dataset.avatarPlacement = 'corner';
-      if (contact && dockTravel > 0) {
-        panel.style.setProperty('--avatar-scroll-progress', '1');
-        panel.style.setProperty('--avatar-width', `${interpolate(width, contact.width, dockTravel)}px`);
-        panel.style.setProperty('--avatar-left', `${interpolate(left, contact.left, dockTravel)}px`);
-        panel.style.setProperty('--avatar-bottom', `${interpolate(cornerInset, viewportHeight - contact.bottom, dockTravel)}px`);
-        return;
+      const dockTarget = dockTravel > 0 ? contact : undefined;
+      const floatingWidth = dockTarget ? interpolate(width, dockTarget.width, dockTravel) : interpolate(hero.width, width, travel);
+      const floatingLeft = dockTarget ? interpolate(left, dockTarget.left, dockTravel) : interpolate(hero.left, left, travel);
+      panel.style.setProperty('--avatar-scroll-progress', String(dockTarget ? 1 : travel));
+      panel.style.setProperty('--avatar-width', `${floatingWidth}px`);
+      panel.style.setProperty('--avatar-left', `${floatingLeft}px`);
+      let bottom = interpolate(viewportHeight - hero.bottom, cornerInset, travel);
+      if (dockTarget) {
+        // Align the floating shell's top with the dock. Inline Clipboard contributes to form space only.
+        const dockBottom = viewportHeight - dockTarget.top - panel.getBoundingClientRect().height;
+        bottom = interpolate(cornerInset, Math.max(cornerInset, dockBottom), dockTravel);
       }
-
-      panel.style.setProperty('--avatar-scroll-progress', String(travel));
-      panel.style.setProperty('--avatar-width', `${interpolate(hero.width, width, travel)}px`);
-      panel.style.setProperty('--avatar-left', `${interpolate(hero.left, left, travel)}px`);
-      panel.style.setProperty('--avatar-bottom', `${interpolate(viewportHeight - hero.bottom, cornerInset, travel)}px`);
+      panel.style.setProperty('--avatar-bottom', `${bottom}px`);
     };
 
     const schedule = () => {
@@ -117,7 +124,7 @@ export function useHomepageAvatarPlacement() {
       document.fonts.removeEventListener('loadingdone', scheduleContactMeasurement);
       reducedMotion.removeEventListener('change', schedule);
     };
-  }, []);
+  }, [clipboardId]);
 
   return { heroSlot, surface };
 }

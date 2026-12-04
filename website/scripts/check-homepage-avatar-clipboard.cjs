@@ -30,6 +30,85 @@ async function expectCornerClipboard(page, guide, clipboard, close, placement) {
   }), true, 'Voice controls stay focused and reachable when Clipboard opens');
 }
 
+async function checkDockWithOpenClipboard(browser) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    const mobile = viewport.width < 1024;
+    const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: 'no-preference' });
+    try {
+      await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.addInitScript(installClipboardSubstitute);
+      await page.goto(origin);
+      const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+      const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+      const close = guide.getByRole('button', { name: 'Close voice guide' });
+      const step = page.getByText('Step 1 of 4', { exact: true });
+      await page.getByRole('button', { name: 'Decline', exact: true }).click();
+      await guide.getByRole('button', { name: 'Start voice guide' }).click();
+      await guide.getByText('Ready. Ask a question in English.').waitFor();
+      await scrollToServices(page);
+      await close.evaluate((button) => button.focus({ preventScroll: true }));
+      await page.evaluate(() => window.clipboardJourney.ask({
+        correlationId: 'open-clipboard-before-dock',
+        query: 'Do you design websites for education clients, and what web design services do you offer?',
+        candidateResourceIds: ['case:nopeca', 'service:web-design'],
+      }));
+      assert.equal(await clipboard.getByRole('link').count(), 2);
+      await expectCornerClipboard(page, guide, clipboard, close, mobile ? 'above' : 'left');
+
+      const scrollBy = (top) => page.evaluate(async (delta) => {
+        window.scrollBy({ top: delta, behavior: 'instant' });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, top);
+      const isFloating = () => guide.evaluate((panel) => getComputedStyle(panel).position === 'fixed');
+      const position = () => page.evaluate(() => scrollY);
+      const bounds = () => close.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return {
+          y,
+          reachable: y >= 0 && y + height <= innerHeight &&
+            button.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          focused: document.activeElement === button,
+        };
+      });
+      await scrollBy(await page.locator('#contact').evaluate((element) => element.getBoundingClientRect().top - innerHeight));
+      let floating = await position();
+      assert.equal(await isFloating(), true);
+      await scrollBy(await step.evaluate((element) => element.getBoundingClientRect().top - innerHeight * 0.25));
+      let docked = await position();
+      assert.equal(await isFloating(), false);
+      const stepTop = await step.evaluate((element) => element.parentElement.getBoundingClientRect().top);
+      const dockedPanel = await guide.boundingBox();
+      assert.ok(stepTop >= dockedPanel.y + dockedPanel.height && stepTop - dockedPanel.y - dockedPanel.height <= 28,
+        `Open Clipboard and guide fit above the form steps at ${viewport.width}px`);
+
+      // Find adjacent scroll positions on either side of the handoff without prescribing its threshold.
+      while (docked - floating > 4) {
+        const mid = Math.round((docked + floating) / 2);
+        await scrollBy(mid - await position());
+        if (await isFloating()) floating = mid;
+        else docked = mid;
+      }
+      await scrollBy(floating - await position());
+      const before = await bounds();
+      await scrollBy(docked - await position());
+      const after = await bounds();
+      assert.ok(before.reachable && after.reachable && before.focused && after.focused,
+        `Close stays focused and clickable through docking at ${viewport.width}px: ${JSON.stringify({ before, after })}`);
+      assert.ok(Math.abs(before.y - after.y) < 16,
+        `Close follows the scroll to the dock at ${viewport.width}px: ${JSON.stringify({ before, after })}`);
+      await scrollBy(floating - await position());
+      const reversed = await bounds();
+      assert.ok(reversed.reachable && reversed.focused && Math.abs(reversed.y - before.y) < 2,
+        `Close retraces the same path on reverse scroll at ${viewport.width}px`);
+      await page.keyboard.press('Enter');
+      await guide.getByText('Voice conversation ended.').waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('PASS open Clipboard fits above the form steps and keeps Close clickable through docking in both directions on desktop and mobile');
+}
+
 function installClipboardSubstitute() {
   const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -39,7 +118,7 @@ function installClipboardSubstitute() {
   const fetch = window.fetch.bind(window);
   window.fetch = async (url, options) => {
     if (url !== '/api/homepage-avatar/resources/') return fetch(url, options);
-    const { correlationId } = JSON.parse(options.body);
+    const { correlationId, toolCallId } = JSON.parse(options.body);
     if (correlationId === 'reissued-clipboard-links') {
       const response = await fetch(url, options);
       if (!response.ok) return response;
@@ -48,7 +127,7 @@ function installClipboardSubstitute() {
       const cards = result.cards.reverse().map((card) => ({ ...card, href: `${card.href}&reissued=1` }));
       return Response.json({ ...result, cards });
     }
-    if (correlationId !== 'held-older-turn') return fetch(url, options);
+    if (correlationId !== 'held-older-turn' && toolCallId !== 'held-open-refresh') return fetch(url, options);
 
     // Deliver the real route result late, even though the homepage cancels its fetch.
     const response = await fetch(url, { ...options, signal: undefined });
@@ -85,7 +164,7 @@ function installClipboardSubstitute() {
 
 async function checkMobileKeyboard(browser) {
   const page = await browser.newPage({
-    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+    viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
   });
   try {
     await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -121,8 +200,10 @@ async function checkMobileKeyboard(browser) {
     await name.evaluate((input) => input.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.waitForFunction(() => document.querySelector('[aria-labelledby="homepage-ai-guide-title"]').dataset.avatarPlacement === 'contact');
     await name.fill('Taylor');
+    const show = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
     const keyboard = (open) => page.evaluate((shown) => window.setEnquiryKeyboard(shown), open);
     await keyboard(true);
+    const beforeResources = await name.boundingBox();
     const ask = (correlationId, query, candidateResourceIds = ['case:nopeca']) => page.evaluate((call) =>
       window.clipboardJourney.ask(call), { correlationId, query, candidateResourceIds });
     const education = 'Could you show me an education website case study for an education team?';
@@ -133,6 +214,10 @@ async function checkMobileKeyboard(browser) {
     await notice.waitFor({ timeout: 3_000 });
     assert.equal(await notice.getAttribute('role'), 'status');
     assert.equal(await clipboard.count(), 0, 'A verified result waits while the mobile keyboard is open');
+    assert.equal(await show.count(), 0, 'A pending result cannot be opened while the mobile keyboard is open');
+    const withNotice = await name.boundingBox();
+    assert.ok(Math.abs(withNotice.y - beforeResources.y) < 2,
+      `The notice does not move an active input on a narrow phone: ${JSON.stringify({ beforeResources, withNotice })}`);
     assert.equal(await name.evaluate((input) => document.activeElement === input), true);
     assert.equal(await step.isVisible(), true);
     for (const target of [name, notice, next]) {
@@ -154,6 +239,16 @@ async function checkMobileKeyboard(browser) {
     assert.equal(await name.evaluate((input) => document.activeElement === input), true);
     assert.equal(await step.isVisible(), true);
 
+    await keyboard(true);
+    assert.match(await page.evaluate((query) => window.clipboardJourney.tool({
+      correlationId: 'first-while-typing', toolCallId: 'same-open-card-while-typing', query,
+    }), education), /Nopeca/);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await clipboard.getByRole('link', { name: /Nopeca/ }).isVisible(), true,
+      'A same-turn refresh of the open card does not defer it again when the keyboard reopens');
+    assert.equal(await notice.count(), 0);
+    await keyboard(false);
+
     await guide.getByRole('button', { name: 'Hide Clipboard' }).click();
     await name.focus();
     await keyboard(true);
@@ -162,7 +257,6 @@ async function checkMobileKeyboard(browser) {
     assert.match(await ask('repeated-card-replaces-pending-card', education), /Nopeca/);
     await notice.waitFor({ state: 'hidden' });
     await keyboard(false);
-    const show = guide.getByRole('button', { name: 'Show Clipboard' });
     assert.equal(await show.getAttribute('aria-expanded'), 'false');
     assert.equal(await clipboard.count(), 0, 'The repeated card keeps the earlier manual dismissal');
 
@@ -207,6 +301,11 @@ async function main() {
   });
 
   try {
+    if (process.argv.includes('--dock')) {
+      await checkDockWithOpenClipboard(browser);
+      return;
+    }
+    await checkDockWithOpenClipboard(browser);
     await checkMobileKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     let providerRequests = 0;
@@ -250,6 +349,22 @@ async function main() {
     await openCard(/Nopeca/, '/case-studies/nopeca/');
     assert.equal(await clipboard.getByRole('link').count(), 1);
 
+    const nopecaCard = clipboard.getByRole('link', { name: /Nopeca/ });
+    await nopecaCard.focus();
+    await page.evaluate((query) => {
+      window.clipboardJourney.refresh = window.clipboardJourney.tool({
+        correlationId: 'education-website', toolCallId: 'held-open-refresh', query,
+      });
+    }, educationQuery);
+    await page.waitForFunction(() => window.clipboardJourney.heldResult?.toolCallId === 'held-open-refresh');
+    assert.equal(await nopecaCard.isVisible(), true, 'Open Clipboard stays visible while the same turn refreshes');
+    const refresh = await page.evaluate(() => {
+      window.clipboardJourney.release();
+      return window.clipboardJourney.refresh;
+    });
+    assert.match(refresh, /Nopeca/);
+    assert.equal(await nopecaCard.evaluate((link) => document.activeElement === link), true);
+
     const close = guide.getByRole('button', { name: 'Close voice guide' });
     await close.focus();
     const beforeScroll = resourceRequests;
@@ -271,13 +386,17 @@ async function main() {
     assert.equal(await clipboard.getByRole('link').count(), 2);
     await expectCornerClipboard(page, guide, clipboard, close, 'left');
 
-    assert.match(await ask({ correlationId: 'university-admissions', query: admissionsQuery }), noMatch);
-    await clipboard.waitFor({ state: 'hidden' });
+    assert.match(await page.evaluate((query) => window.clipboardJourney.tool({
+      correlationId: 'education-and-web-design',
+      toolCallId: 'same-turn-authoritative-no-match',
+      query,
+    }), admissionsQuery), noMatch);
+    await clipboard.waitFor({ state: 'hidden', timeout: 3_000 });
 
     await page.evaluate((query) => {
       window.clipboardJourney.olderReply = window.clipboardJourney.ask({ correlationId: 'held-older-turn', query });
     }, educationQuery);
-    await page.waitForFunction(() => window.clipboardJourney.heldResult?.cards.length === 1);
+    await page.waitForFunction(() => window.clipboardJourney.heldResult?.correlationId === 'held-older-turn');
     await clipboard.waitFor({ state: 'hidden' });
     const admissions = await ask({ correlationId: 'newest-turn', query: admissionsQuery });
     await clipboard.waitFor({ state: 'hidden' });
@@ -433,16 +552,20 @@ async function main() {
     await showClipboard.waitFor();
     assert.equal(await clipboard.count(), 0, 'A later turn can automatically reopen Clipboard at most once');
 
+    await showClipboard.evaluate((button) => button.focus({ preventScroll: true }));
     assert.match(await ask({ correlationId: 'empty-after-clipboard-collapse', query: admissionsQuery }), noMatch);
     await showClipboard.waitFor({ state: 'hidden' });
+    assert.equal(await close.evaluate((button) => document.activeElement === button), true,
+      'Focus moves to Close when a new turn removes the focused Clipboard toggle');
     assert.equal(await clipboard.count(), 0);
     await status.getByText('Ready. Ask a question in English.').waitFor();
     assert.equal(voiceStarts, startsBeforeControls, 'Clipboard controls and scrolling keep the same voice attempt');
-    await close.click();
+    await page.keyboard.press('Enter');
     await status.getByText('Voice conversation ended.').waitFor();
 
     assert.equal(providerRequests, 0);
-    console.log('PASS homepage Clipboard opens left on desktop and above on mobile without moving focus, preserves Hero cards, and excludes stale or unapproved results');
+    console.log('PASS homepage Clipboard preserves visible cards during same-turn refresh and clears them on authoritative no-match');
+    console.log('PASS homepage Clipboard opens left on desktop and above on mobile, preserves focused controls, and excludes stale or unapproved results');
     console.log('PASS homepage Clipboard stays collapsed for repeated or same-turn cards, reopens for new verified resources, and preserves the voice attempt');
   } finally {
     await browser.close();

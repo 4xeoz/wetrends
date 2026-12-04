@@ -1,4 +1,8 @@
-[data-avatar-placement='corner'] .panel {
+.viewport {
+  display: flow-root;
+}
+
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
   position: absolute;
   inset-inline: 0;
   bottom: calc(100% + 12px);
@@ -14,7 +18,7 @@
 }
 
 @media (min-width: 1024px) {
-  [data-avatar-placement='corner'] .panel {
+  [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
     inset-inline: auto calc(100% + 12px);
     bottom: 0;
     width: 21rem;

@@ -351,7 +351,7 @@ export function useHomepageAvatar() {
           if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
           attempt.toolCalls.add(call.toolCallId);
           attempt.toolRequest?.abort();
-          clearClipboardCards();
+          // Keep settled cards visible while the current turn gets another verified result.
           const controller = new AbortController();
           attempt.toolRequest = controller;
 
@@ -379,14 +379,18 @@ export function useHomepageAvatar() {
               const { cards } = result;
               const turnId = call.correlationId;
               const defer = keyboardOpen.current;
-              setClipboard(({ dismissal }) => {
+              setClipboard(({ result: previous, dismissal }) => {
                 if (!cards.length) return { result: null, dismissal };
                 const currentResult = { cards, turnId, deferred: false };
                 const canAutoOpen = canAutoOpenClipboard(currentResult, dismissal);
+                const sameOpenCards = previous?.turnId === turnId && !previous.deferred && !dismissal &&
+                  previous.cards.length === cards.length &&
+                  cards.every((card) => previous.cards.some((prior) => prior.sourceId === card.sourceId));
+                const deferred = canAutoOpen && defer && !sameOpenCards;
                 return {
-                  result: { ...currentResult, deferred: canAutoOpen && defer },
+                  result: { ...currentResult, deferred },
                   // A deferred result may be replaced before it can reverse a manual dismissal.
-                  dismissal: canAutoOpen && !defer ? null : dismissal,
+                  dismissal: canAutoOpen && !deferred ? null : dismissal,
                 };
               });
               return result.facts;
@@ -394,7 +398,9 @@ export function useHomepageAvatar() {
           } catch {
             // The voice guide can acknowledge missing facts without retaining the query.
           }
-          return isCurrentTurn() && !controller.signal.aborted ? NO_RESOURCE_FACTS : STALE_RESOURCE_RESULT;
+          if (!isCurrentTurn() || controller.signal.aborted) return STALE_RESOURCE_RESULT;
+          clearClipboardCards();
+          return NO_RESOURCE_FACTS;
         },
       });
       attempt.provider = provider;
@@ -419,12 +425,11 @@ export function useHomepageAvatar() {
 
   function toggleClipboard() {
     setClipboard((current) => {
-      if (!current.result) return current;
-      const { turnId, cards, deferred } = current.result;
-      const opening = current.dismissal !== null || deferred;
+      if (!current.result || current.result.deferred) return current;
+      const { turnId, cards } = current.result;
       return {
-        result: { ...current.result, deferred: false },
-        dismissal: opening ? null : { turnId, sourceIds: new Set(cards.map((card) => card.sourceId)) },
+        result: current.result,
+        dismissal: current.dismissal ? null : { turnId, sourceIds: new Set(cards.map((card) => card.sourceId)) },
       };
     });
   }

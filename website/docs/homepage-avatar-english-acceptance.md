@@ -11,6 +11,7 @@ Use the actual homepage on loopback with the controlled substitute and an isolat
 | Check | Evidence |
 | --- | --- |
 | Homepage layout, motion and focus | On desktop the headline starts centred, moves left and stays clear of the preview as it fades in. The CTA stays usable. Check desktop, mobile stacking, keyboard focus and reduced motion. |
+| [`check-homepage-avatar-scroll.cjs`](../scripts/check-homepage-avatar-scroll.cjs) | Hero, corner and enquiry dock across scroll, resize and reduced motion, with continuous substitute playback and one Voice session. |
 | `check-homepage-avatar.cjs --release-disabled` | The release switch leaves the original homepage and analytics prompt in place. The voice endpoint rejects attempts even with substitute mode configured. |
 | `check-homepage-avatar.cjs` and `--disabled` | No microphone request or token mint before Start, working voice privacy link, voice available after declining analytics, one short-lived synthetic token with no server credential, approved facts and cards, fallback and local microphone release. |
 | `check-homepage-avatar-clipboard.cjs`, `check-homepage-avatar-shoots.cjs`, `check-homepage-avatar-sources.cjs` | Nopeca card and destination, university admissions no-match, stale and invalid results, service and photography answers, and reproducible exports for the 13 approved public sources. |

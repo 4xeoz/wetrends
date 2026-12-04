@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
+import { useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AvatarClipboard from './avatar-clipboard';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
@@ -29,7 +30,14 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
 
 export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar();
-  const { heroSlot, surface } = useHomepageAvatarPlacement();
+  const { heroSlot, surface } = useHomepageAvatarPlacement(clipboardId);
+  const voiceAction = useRef<HTMLButtonElement>(null);
+  const clipboardAction = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) voiceAction.current?.focus({ preventScroll: true });
+    };
+  }, []);
   const starting = guide.state === 'permission' || guide.state === 'connecting';
   const active = starting || guide.state === 'ready';
   const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Start voice guide';
@@ -77,12 +85,13 @@ export default function HeroAvatarPreview() {
                 </p>
               )}
               <div className={styles.guideControls}>
-                <button type="button" onClick={active ? guide.close : guide.start}>
+                <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
                   {actionLabel}
                 </button>
                 {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
-                {guide.cards.length > 0 && (
+                {guide.cards.length > 0 && !guide.clipboardDeferred && (
                   <button
+                    ref={clipboardAction}
                     type="button"
                     aria-expanded={guide.clipboardOpen}
                     aria-controls={clipboardId}
