@@ -20,6 +20,7 @@ import AnimatedContent from '@/components/ui/animated-content';
 import { EventsEnquiry, type EventPlan } from './events-funnel-page';
 import { ANALYTICS_EVENTS } from '@/lib/analytics/events';
 import { trackEvent } from '@/lib/analytics/posthog';
+import { corporateEventFaqs } from '@/lib/corporate-events-public-copy';
 
 export type EventSpecialistPageKind = 'celebrations' | 'corporate' | 'work';
 
@@ -237,20 +238,7 @@ const configs: Record<EventSpecialistPageKind, SpecialistPageConfig> = {
     bookingEyebrow: 'Brief us once',
     bookingTitle: 'Is the date open?',
     bookingCopy: 'Five details. We build the coverage.',
-    faqs: [
-      {
-        question: 'Can you deliver images during the event?',
-        answer: 'Yes. Add fast previews and we can supply a curated set for press or social.',
-      },
-      {
-        question: 'Can you cover more than one room?',
-        answer: 'Yes. We shape the team around your schedule, rooms and priority moments.',
-      },
-      {
-        question: 'Can our company use the files commercially?',
-        answer: 'Yes. Usage is agreed clearly in your quote so your team knows where it can publish.',
-      },
-    ],
+    faqs: corporateEventFaqs.map(({ question, answer }) => ({ question, answer: `Yes. ${answer}` })),
   },
   work: {
     kind: 'work',

@@ -2,6 +2,8 @@ import 'server-only';
 
 import { isDeepStrictEqual } from 'node:util';
 import { nopecaSource } from './case-sources';
+import { eventAndPhotoshootSearchFixtures } from './event-and-photoshoot-search-fixtures';
+import { eventAndPhotoshootSources } from './event-and-photoshoot-sources';
 import { initialResource } from './initial-resource';
 import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
@@ -12,6 +14,10 @@ const listReads = new WeakMap<AvatarAttempt, number>();
 
 const WEB_DESIGN_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000005';
 const NOPECA_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000006';
+const shootFixtures = eventAndPhotoshootSources.map((source, index) => ({
+  source,
+  documentId: `aaaaaaaa-0000-4000-8000-00000000000${index + 7}`,
+}));
 
 export function substituteSourceBindings(): ActiveSourceBinding[] {
   return [
@@ -21,6 +27,9 @@ export function substituteSourceBindings(): ActiveSourceBinding[] {
       documentId: NOPECA_DOCUMENT_ID,
       sourceRevision: nopecaSource.revision,
     }] : []),
+    ...shootFixtures.map(({ source, documentId }) => ({
+      sourceId: source.id, documentId, sourceRevision: source.revision,
+    })),
   ];
 }
 
@@ -92,6 +101,15 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
     const { query, limit } = await request.json();
     if (typeof query !== 'string' || limit !== 3) return Response.json({}, { status: 400 });
+    const shoot = eventAndPhotoshootSearchFixtures.find((fixture) => fixture.query.test(query));
+    if (shoot) {
+      const binding = shootFixtures.find(({ source }) => source.id === shoot.sourceId);
+      if (!binding) return Response.json([]);
+      return Response.json([{
+        documentId: binding.documentId,
+        content: binding.source.factPassages.filter((passage) => shoot.passage.test(passage)).join('\n\n'),
+      }]);
+    }
     if (/\b(education|educational|nopeca|schools?|universit(?:y|ies)|admissions?)\b/i.test(query)) {
       // Semantic search can rank a broad education case for a narrower unsupported query.
       return Response.json([{

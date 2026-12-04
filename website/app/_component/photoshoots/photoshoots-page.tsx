@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, Camera, Check, ImageIcon, MapPin, Sparkles, Users } from 'lucide-react';
 import ContactForm from '@/app/_component/home/contact-form';
+import { photoshootSteps, teamHeadshots } from '@/lib/photoshoots-public-copy';
 
 const shootTypes = [
   {
@@ -10,8 +11,7 @@ const shootTypes = [
     icon: Sparkles,
   },
   {
-    title: 'Teams and headshots',
-    copy: 'Consistent individual and group photography that still feels like the people behind the business.',
+    ...teamHeadshots,
     icon: Users,
   },
   {
@@ -24,13 +24,6 @@ const shootTypes = [
     copy: 'Relaxed individual, family and cinematic coverage in Surrey, London and agreed university locations.',
     icon: Camera,
   },
-];
-
-const steps = [
-  ['01', 'Purpose first', 'We agree the audience, channels, crops and must-have shots before choosing the visual treatment.'],
-  ['02', 'Plan the room', 'Location, light, styling, access, timings and permissions are turned into one practical shoot plan.'],
-  ['03', 'Direct the shoot', 'Clear, calm direction keeps expressions natural and makes efficient use of everyone’s time.'],
-  ['04', 'Deliver for use', 'You receive an agreed edit with useful web, social and high-resolution versions.'],
 ];
 
 export default function PhotoshootsPage() {
@@ -99,7 +92,7 @@ export default function PhotoshootsPage() {
               <p className="mt-5 leading-relaxed text-black/55">The shoot is treated as production: every frame has an intended use, owner and delivery format.</p>
             </div>
             <ol className="space-y-3">
-              {steps.map(([number, title, copy]) => (
+              {photoshootSteps.map(([number, title, copy]) => (
                 <li key={number} className="grid gap-3 rounded-2xl border border-black/10 p-5 sm:grid-cols-[50px_180px_1fr] sm:items-start">
                   <span className="font-mono text-sm font-bold text-[#C72C5B]">{number}</span>
                   <strong className="text-[#0F0F0F]">{title}</strong>

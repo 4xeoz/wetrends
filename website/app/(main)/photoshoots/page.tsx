@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import PhotoshootsPage from '@/app/_component/photoshoots/photoshoots-page';
+import { photoshootLocationTerms, photoshootsDescription, photoshootsPathname } from '@/lib/photoshoots-public-copy';
 
 export const metadata: Metadata = {
   title: 'London Photoshoots for People, Teams & Brands | WeTrends',
-  description:
-    'Planned, directed photoshoots for portraits, personal brands, teams, products and graduations across London and Surrey.',
+  description: photoshootsDescription,
   keywords: [
     'London photoshoot',
     'personal brand photographer London',
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     'product photography London',
     'graduation photography Surrey',
   ],
-  alternates: { canonical: 'https://wetrends.co.uk/photoshoots/' },
+  alternates: { canonical: `https://wetrends.co.uk${photoshootsPathname}` },
   openGraph: {
     title: 'London Photoshoots for People, Teams & Brands | WeTrends',
     description: 'Portrait, team, product, personal-brand and graduation photography with clear direction and useful deliverables.',
@@ -60,7 +60,7 @@ const faqSchema = {
       name: 'Do you work across London?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Yes. We serve clients across London and Surrey and confirm the location, access and travel requirements in the quote.',
+        text: `Yes. ${photoshootLocationTerms}`,
       },
     },
     {
