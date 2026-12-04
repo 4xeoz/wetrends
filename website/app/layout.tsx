@@ -3,6 +3,7 @@ import "./globals.css";
 import { SessionProvider } from "next-auth/react";
 import { PostHogProvider } from "@/components/providers/posthog-provider";
 import { NavigationProgress } from "@/app/_component/shared/navigation-progress";
+import { isHomepageAvatarEnabled } from "@/lib/homepage-avatar/release";
 import { organisationSchema, siteProfile } from "@/lib/site-profile";
 import { DEFAULT_SOCIAL_IMAGE, DEFAULT_SOCIAL_IMAGE_PATH } from "@/lib/social-metadata";
 
@@ -90,7 +91,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         />
       </head>
       <body className="antialiased">
-        <PostHogProvider>
+        <PostHogProvider inlineHomepageNotice={isHomepageAvatarEnabled()}>
           <SessionProvider>
             <NavigationProgress />
             {children}

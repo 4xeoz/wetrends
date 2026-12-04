@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import React from 'react';
+import AvatarHero from '../_component/home/avatar-hero';
 import Hero from '../_component/home/hero';
 import SubHero from '../_component/home/subHero';
 import { CaseStudies } from '../_component/home/case-studies';
@@ -7,6 +8,7 @@ import { Services } from '../_component/home/services';
 import { BlogPreview } from '../_component/home/blog-preview';
 import Contact from '../_component/home/contact';
 import { getDiscoveryReadyPosts } from '@/actions/blog';
+import { isHomepageAvatarEnabled } from '@/lib/homepage-avatar/release';
 import { DEFAULT_SOCIAL_IMAGE, DEFAULT_SOCIAL_IMAGE_PATH } from '@/lib/social-metadata';
 
 export const metadata: Metadata = {
@@ -35,10 +37,11 @@ export const metadata: Metadata = {
 export default async function Home() {
   const result = await getDiscoveryReadyPosts(3);
   const posts = result.success && result.posts ? result.posts : [];
+  const HomepageHero = isHomepageAvatarEnabled() ? AvatarHero : Hero;
 
   return (
     <div className="">
-      <Hero/> 
+      <HomepageHero />
       <SubHero/>
       <CaseStudies />
       <Services />

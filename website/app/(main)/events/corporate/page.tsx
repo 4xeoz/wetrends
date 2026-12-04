@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import EventSpecialistPage from '@/app/_component/events/event-specialist-page';
+import { corporateEventsDescription, corporateEventsPathname } from '@/lib/corporate-events-public-copy';
 
 export const metadata: Metadata = {
   title: 'Corporate Event Photography & Video London and Surrey | WeTrends',
-  description:
-    'Polished photography and video for conferences, launches, awards and company events across London and Surrey.',
+  description: corporateEventsDescription,
   alternates: {
-    canonical: 'https://wetrends.co.uk/events/corporate/',
+    canonical: `https://wetrends.co.uk${corporateEventsPathname}`,
   },
   openGraph: {
     title: 'Corporate Event Photography & Video | WeTrends',

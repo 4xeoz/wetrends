@@ -92,7 +92,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
-      <ServiceDetail slug={slug} />
+      <ServiceDetail slug={slug as ServiceSlug} />
     </>
   );
 }

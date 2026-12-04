@@ -2,7 +2,7 @@
 
 import Script from "next/script";
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { capturePageview, initPostHog } from "@/lib/analytics/posthog";
 
@@ -15,6 +15,11 @@ const INTERNAL_ROUTES = ['/me', '/sign-in'];
 
 const CONSENT_KEY = "wetrends_analytics_consent";
 type AnalyticsConsent = "granted" | "denied" | null;
+const AnalyticsNoticeContext = createContext<ReactNode>(null);
+
+export function HomepageAnalyticsNotice() {
+  return useContext(AnalyticsNoticeContext);
+}
 
 function clearAnalyticsIdentifiers() {
   if (typeof window === "undefined") return;
@@ -57,8 +62,9 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
   return null;
 }
 
-export function PostHogProvider({ children }: { children: React.ReactNode }) {
+export function PostHogProvider({ children, inlineHomepageNotice }: { children: ReactNode; inlineHomepageNotice: boolean }) {
   const pathname = usePathname();
+  const showInlineNotice = inlineHomepageNotice && pathname === '/';
   const privateClientPage = pathname?.startsWith('/recover/') || pathname?.startsWith('/pay/') || pathname?.startsWith('/book/');
   const [consent, setConsent] = useState<AnalyticsConsent>(null);
   const [ready, setReady] = useState(false);
@@ -93,6 +99,36 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
     setConsent(next);
   };
 
+  const notice = ready && consent === null && !privateClientPage ? (
+    <aside
+      aria-label="Analytics preference"
+      className={showInlineNotice
+        ? "mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
+        : "fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"}
+    >
+      <p className="text-sm leading-relaxed text-white/75">
+        We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
+        <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
+      </p>
+      <div className="mt-4 flex shrink-0 gap-2 sm:mt-0">
+        <button
+          type="button"
+          onClick={() => choose("denied")}
+          className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
+        >
+          Decline
+        </button>
+        <button
+          type="button"
+          onClick={() => choose("granted")}
+          className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
+        >
+          Allow analytics
+        </button>
+      </div>
+    </aside>
+  ) : null;
+
   return (
     <>
       {consent === "granted" && gaId && !privateClientPage && (
@@ -105,34 +141,10 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <PageviewTracker enabled={consent === "granted" && !privateClientPage} />
       </Suspense>
-      {children}
-      {ready && consent === null && !privateClientPage && (
-        <aside
-          aria-label="Analytics preference"
-          className="fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"
-        >
-          <p className="text-sm leading-relaxed text-white/75">
-            We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
-            <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
-          </p>
-          <div className="mt-4 flex shrink-0 gap-2 sm:mt-0">
-            <button
-              type="button"
-              onClick={() => choose("denied")}
-              className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
-            >
-              Decline
-            </button>
-            <button
-              type="button"
-              onClick={() => choose("granted")}
-              className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
-            >
-              Allow analytics
-            </button>
-          </div>
-        </aside>
-      )}
+      <AnalyticsNoticeContext.Provider value={showInlineNotice ? notice : null}>
+        {children}
+      </AnalyticsNoticeContext.Provider>
+      {!showInlineNotice && notice}
       {ready && consent !== null && !privateClientPage && (
         <button
           type="button"

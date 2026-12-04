@@ -1,0 +1,394 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
+import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
+import {
+  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
+  STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
+  type AvatarSession, type ClipboardResourceCard, type ResourceResolution,
+} from '@/lib/homepage-avatar/contract';
+
+export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
+  'capacity' | 'timeout' | 'unavailable' | 'cancelled' | 'ended' | 'disconnected' | 'idle' | 'corpus-changed';
+
+const CORPUS_CHECK_INTERVAL_MS = 1_000;
+const CORPUS_CHECK_TIMEOUT_MS = 3_000;
+const CLOSE_NOTICE_TIMEOUT_MS = 12_000;
+const CLOSE_RETRY_DELAYS_MS = [250, 750] as const;
+
+type CloseNotice = {
+  sessionId?: string;
+  status: 'pending' | 'acknowledged' | 'exhausted';
+};
+
+type Availability = {
+  available: boolean;
+  connectionTimeoutMs?: number;
+  attemptStatus?: 'current' | 'changed' | 'unavailable';
+};
+
+type Attempt = {
+  video: HTMLVideoElement;
+  abort: AbortController;
+  microphone?: MediaStream;
+  provider?: AvatarProvider;
+  attemptId?: string;
+  sessionId?: string;
+  closeNotice?: CloseNotice;
+  ready: boolean;
+  idle: ReturnType<typeof createAvatarIdleMonitor>;
+  connectionTimer?: number;
+  corpusTimer?: number;
+  turnId?: string;
+  seenTurns: Set<string>;
+  toolCalls: Set<string>;
+  toolRequest?: AbortController;
+};
+
+function stopMicrophone(stream: MediaStream) {
+  for (const track of stream.getTracks()) track.stop();
+}
+
+function notifyAttemptClosed(attempt: Attempt) {
+  if (!attempt.attemptId || (attempt.closeNotice && attempt.closeNotice.sessionId === attempt.sessionId)) return;
+  const attemptId = attempt.attemptId;
+  const notice: CloseNotice = { sessionId: attempt.sessionId, status: 'pending' };
+  attempt.closeNotice = notice;
+
+  const deliver = async (retry: number) => {
+    // A newly discovered provider ID takes precedence over retries of the older notice.
+    if (attempt.closeNotice !== notice || notice.status !== 'pending') return;
+    const response = await fetch(AVATAR_SESSION_PATH, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attemptId, sessionId: notice.sessionId }),
+      keepalive: true,
+      signal: AbortSignal.timeout(CLOSE_NOTICE_TIMEOUT_MS),
+    }).catch(() => null);
+    if (attempt.closeNotice !== notice) return;
+    if (response?.ok) {
+      notice.status = 'acknowledged';
+      return;
+    }
+    const delay = CLOSE_RETRY_DELAYS_MS[retry];
+    if (delay === undefined) notice.status = 'exhausted';
+    else window.setTimeout(() => { void deliver(retry + 1); }, delay);
+  };
+  void deliver(0);
+}
+
+function stopProvider(attempt: Attempt) {
+  const id = attempt.provider?.getSessionId();
+  if (id && UUID_PATTERN.test(id) && (!attempt.sessionId || id === attempt.sessionId)) {
+    attempt.sessionId = id;
+  }
+  void attempt.provider?.stop().catch(() => {
+    // Local media has already been detached. Reconciliation uses the attempt label.
+  });
+  notifyAttemptClosed(attempt);
+}
+
+function releaseAttempt(attempt: Attempt) {
+  window.clearTimeout(attempt.connectionTimer);
+  window.clearTimeout(attempt.corpusTimer);
+  attempt.idle.close();
+  attempt.abort.abort();
+  attempt.toolRequest?.abort();
+  if (attempt.microphone) stopMicrophone(attempt.microphone);
+  attempt.video.pause();
+  attempt.video.srcObject = null;
+  attempt.video.remove();
+  stopProvider(attempt);
+}
+
+async function readAvailability(signal: AbortSignal, attemptId?: string): Promise<Availability> {
+  const path = attemptId ? `${AVATAR_SESSION_PATH}?attemptId=${attemptId}` : AVATAR_SESSION_PATH;
+  const response = await fetch(path, { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Voice guide status is unavailable');
+  return response.json();
+}
+
+export function useHomepageAvatar() {
+  const [connectionTimeoutMs, setConnectionTimeoutMs] = useState<number | null>(null);
+  const available = connectionTimeoutMs !== null;
+  const [state, setState] = useState<HomepageAvatarState>('preview');
+  const [canResumeAudio, setCanResumeAudio] = useState(false);
+  const [cards, setCards] = useState<ClipboardResourceCard[]>([]);
+  const videoSlot = useRef<HTMLDivElement>(null);
+  const active = useRef<Attempt | null>(null);
+
+  const finish = useCallback((result?: HomepageAvatarState) => {
+    const attempt = active.current;
+    if (!attempt) return;
+    active.current = null;
+    releaseAttempt(attempt);
+    if (result) {
+      setCards([]);
+      setCanResumeAudio(false);
+      setState(result);
+    }
+  }, []);
+
+  const confirmAttempt = useCallback(async (attempt: Attempt) => {
+    if (active.current !== attempt || !attempt.attemptId) return false;
+    const signal = AbortSignal.any([attempt.abort.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
+    try {
+      const result = await readAvailability(signal, attempt.attemptId);
+      if (active.current !== attempt) return false;
+      setConnectionTimeoutMs(result.available ? avatarConnectionTimeoutMs(result.connectionTimeoutMs) : null);
+      if (result.attemptStatus === 'current' && result.available) return true;
+      finish(result.attemptStatus === 'changed' ? 'corpus-changed' : 'disconnected');
+    } catch {
+      if (active.current === attempt) finish('disconnected');
+    }
+    return false;
+  }, [finish]);
+
+  useEffect(() => {
+    const availability = new AbortController();
+    void readAvailability(availability.signal)
+      .then((result) => {
+        if (!availability.signal.aborted && result?.available === true) {
+          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
+        }
+      })
+      .catch(() => {
+        // The static preview and fallback links remain available.
+      });
+
+    const onPageHide = () => finish('ended');
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      availability.abort();
+      window.removeEventListener('pagehide', onPageHide);
+      finish();
+    };
+  }, [finish]);
+
+  useEffect(() => {
+    if (state !== 'corpus-changed' || available) return;
+    const availability = new AbortController();
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const signal = AbortSignal.any([availability.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
+        const result = await readAvailability(signal);
+        if (availability.signal.aborted) return;
+        if (result.available) {
+          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
+          return;
+        }
+      } catch {
+        // Keep the fallback links available while maintenance is in progress.
+      }
+      if (!availability.signal.aborted) timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
+    };
+    timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
+    return () => {
+      availability.abort();
+      window.clearTimeout(timer);
+    };
+  }, [available, state]);
+
+  async function start() {
+    if (active.current || connectionTimeoutMs === null || !videoSlot.current) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setState('unavailable');
+      return;
+    }
+
+    const video = document.createElement('video');
+    video.id = `homepage-avatar-${crypto.randomUUID()}`;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute('aria-hidden', 'true');
+    videoSlot.current.append(video);
+    const attempt: Attempt = {
+      video,
+      abort: new AbortController(),
+      ready: false,
+      idle: createAvatarIdleMonitor(() => {
+        if (active.current === attempt) finish('idle');
+      }),
+      seenTurns: new Set(),
+      toolCalls: new Set(),
+    };
+    active.current = attempt;
+    const isCurrent = () => active.current === attempt;
+    setState('permission');
+
+    try {
+      const microphone = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (!isCurrent()) {
+        stopMicrophone(microphone);
+        return;
+      }
+      attempt.microphone = microphone;
+      const deadline = performance.now() + connectionTimeoutMs;
+      const canConnect = () => {
+        if (!isCurrent()) return false;
+        if (performance.now() < deadline) return true;
+        finish('timeout');
+        return false;
+      };
+      attempt.idle.useVisitorAudio(microphone);
+      attempt.connectionTimer = window.setTimeout(() => {
+        if (isCurrent()) finish('timeout');
+      }, connectionTimeoutMs);
+      setState('connecting');
+
+      const response = await fetch(AVATAR_SESSION_PATH, { method: 'POST', signal: attempt.abort.signal });
+      if (!response.ok) {
+        if (canConnect()) {
+          if (response.status === 409) {
+            setConnectionTimeoutMs(null);
+            finish('corpus-changed');
+          } else {
+            finish(response.status === 429 ? 'capacity' : 'unavailable');
+          }
+        }
+        return;
+      }
+
+      const session = await response.json() as AvatarSession;
+      if (!UUID_PATTERN.test(session.attemptId) || typeof session.sessionToken !== 'string' ||
+        (session.mode !== 'live' && session.mode !== 'substitute')) {
+        if (isCurrent()) finish('unavailable');
+        return;
+      }
+      attempt.attemptId = session.attemptId;
+      if (!canConnect()) {
+        notifyAttemptClosed(attempt);
+        return;
+      }
+
+      const monitorCorpus = async () => {
+        if (await confirmAttempt(attempt) && isCurrent()) {
+          attempt.corpusTimer = window.setTimeout(monitorCorpus, CORPUS_CHECK_INTERVAL_MS);
+        }
+      };
+      attempt.corpusTimer = window.setTimeout(monitorCorpus, CORPUS_CHECK_INTERVAL_MS);
+      const provider = await createAvatarProvider(session, {
+        onSessionId(id) {
+          if (!UUID_PATTERN.test(id)) return;
+          if (attempt.sessionId && attempt.sessionId !== id) {
+            if (isCurrent()) finish('unavailable');
+            return;
+          }
+          attempt.sessionId = id;
+          if (!isCurrent()) notifyAttemptClosed(attempt);
+        },
+        async onReady(id) {
+          if (attempt.ready || !canConnect() || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
+            attempt.provider?.getSessionId() !== id) return;
+          if (!await confirmAttempt(attempt) || !canConnect() || attempt.ready) return;
+          attempt.ready = true;
+          window.clearTimeout(attempt.connectionTimer);
+          attempt.idle.ready();
+          setCanResumeAudio(false);
+          setState('ready');
+        },
+        onClosed() {
+          if (isCurrent()) finish(attempt.ready ? 'disconnected' : 'unavailable');
+        },
+        onAudioBlocked() {
+          if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
+        },
+        onVisitorActivity(speaking) {
+          if (isCurrent()) attempt.idle.visitorSpeech(speaking);
+        },
+        onGuideAudio(stream) {
+          if (isCurrent()) attempt.idle.useGuideAudio(stream);
+        },
+        onUserTurn(id, source = 'speech-start') {
+          if (!isCurrent() || !attempt.ready) return;
+          const knownId = id !== 'unknown' && EVENT_ID_PATTERN.test(id);
+          // Text events may arrive after a later speech start. Use their ID only as a fallback.
+          if (source === 'user-message' && (attempt.turnId || !knownId)) return;
+          if (!knownId) {
+            attempt.turnId = undefined;
+          } else {
+            if (attempt.seenTurns.has(id)) return;
+            attempt.seenTurns.add(id);
+            attempt.turnId = id;
+          }
+          attempt.toolRequest?.abort();
+          setCards([]);
+        },
+        async findPublicResources(call) {
+          const isCurrentTurn = () => isCurrent() && attempt.ready && Boolean(attempt.turnId) &&
+            attempt.turnId === call.correlationId && call.sessionId === attempt.sessionId &&
+            attempt.provider?.getSessionId() === call.sessionId;
+          if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
+          attempt.toolCalls.add(call.toolCallId);
+          attempt.toolRequest?.abort();
+          setCards([]);
+          const controller = new AbortController();
+          attempt.toolRequest = controller;
+
+          try {
+            const resources = await fetch(AVATAR_RESOURCES_PATH, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...call, attemptId: attempt.attemptId }),
+              signal: controller.signal,
+            });
+            if (resources.status === 409) {
+              if (isCurrent()) await confirmAttempt(attempt);
+              return STALE_RESOURCE_RESULT;
+            }
+            const result = resources.ok ? await resources.json() as ResourceResolution & {
+              sessionId: string;
+              toolCallId: string;
+              correlationId: string;
+            } : null;
+            if (!isCurrentTurn() || controller.signal.aborted) return STALE_RESOURCE_RESULT;
+            if (!await confirmAttempt(attempt) || !isCurrentTurn() || controller.signal.aborted) return STALE_RESOURCE_RESULT;
+            if (
+              result?.sessionId === call.sessionId && result.toolCallId === call.toolCallId &&
+              result.correlationId === call.correlationId && typeof result.facts === 'string') {
+              setCards(result.cards);
+              return result.facts;
+            }
+          } catch {
+            // The voice guide can acknowledge missing facts without retaining the query.
+          }
+          return isCurrentTurn() && !controller.signal.aborted ? NO_RESOURCE_FACTS : STALE_RESOURCE_RESULT;
+        },
+      });
+      attempt.provider = provider;
+      if (!canConnect()) {
+        stopProvider(attempt);
+        return;
+      }
+
+      try {
+        if (!await confirmAttempt(attempt) || !canConnect()) return;
+        await provider.start(video, microphone);
+      } finally {
+        if (!isCurrent()) stopProvider(attempt);
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof AvatarCapacityError) finish('capacity');
+      else if (!attempt.microphone && error instanceof DOMException && error.name === 'NotAllowedError') finish('denied');
+      else finish('unavailable');
+    }
+  }
+
+  return {
+    available,
+    state,
+    canResumeAudio,
+    cards,
+    videoSlot,
+    start,
+    close: () => finish(active.current?.ready ? 'ended' : 'cancelled'),
+    resumeAudio: () => {
+      const attempt = active.current;
+      attempt?.idle.resume();
+      void attempt?.provider?.resumePlayback?.();
+    },
+  };
+}
