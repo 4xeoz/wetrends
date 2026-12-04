@@ -34,7 +34,7 @@ HOMEPAGE_AVATAR_ENABLED=true HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORI
 
 In another terminal, run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 yarn check:homepage-avatar`. This uses Playwright Chromium. Install it with `yarn playwright install chromium` or set `HOMEPAGE_AVATAR_TEST_CHROME` to a local Chrome executable. The substitute uses synthetic tokens and local provider responses. Keep the release switch on and unset the voice mode to test the Avatar Hero fallback with `--disabled`. Turn the release switch off and run `--release-disabled` to verify the existing homepage and blocked voice endpoint.
 
-For the Clipboard regression check, start the substitute with `HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO=clipboard` and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-clipboard.cjs`. It exercises Nopeca followed by unsupported university admissions, delayed replies, approved evidence and the existing enquiry link in the homepage.
+For the Clipboard regression check, start the substitute with `HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO=clipboard` and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-clipboard.cjs`. It covers desktop and mobile placement, mouse and keyboard controls, automatic reopening for new verified resources, and the existing enquiry fallback after stale or unsupported results.
 
 Run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-shoots.cjs` against the same substitute server to check conference photography and video, team headshots, and questions with partial or missing evidence.
 
