@@ -19,6 +19,16 @@ async function assertStartOverMedia(start, media, guide) {
     'The media fills the standby guide without an additional shell');
 }
 
+async function assertDesktopPortrait(page, media) {
+  const frame = await media.boundingBox();
+  const headline = await page.getByRole('heading', { level: 1 }).boundingBox();
+  assert.ok(frame.width <= 440 && frame.height >= frame.width * 1.15,
+    `The desktop Hero gives the guide a narrow portrait at ${page.viewportSize().width}px: ${JSON.stringify(frame)}`);
+  assert.ok(frame.x > headline.x + headline.width, 'The portrait sits beside the Hero headline');
+  assert.equal(await media.evaluate((element) => getComputedStyle(element).objectFit), 'cover',
+    'The portrait fills the guide without stretching');
+}
+
 async function checkStandby(browser, { label, failVideo = false, ...options }) {
   const page = await browser.newPage(options);
   try {
@@ -73,6 +83,11 @@ async function checkStandby(browser, { label, failVideo = false, ...options }) {
     }
     await assertStartOverMedia(start, image, guide);
     if (!options.hasTouch) {
+      await assertDesktopPortrait(page, image);
+      if (await video.count()) {
+        assert.deepEqual(await video.boundingBox(), await image.boundingBox(), 'The preview and fallback share a frame');
+        assert.equal(await video.evaluate((element) => getComputedStyle(element).objectFit), 'cover');
+      }
       await start.focus();
       assert.equal(await start.evaluate((button) => {
         const outline = getComputedStyle(button);
@@ -92,7 +107,8 @@ async function main() {
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
   });
   try {
-    await checkStandby(browser, { label: 'desktop', viewport: { width: 1495, height: 963 } });
+    await checkStandby(browser, { label: 'desktop 1280×800', viewport: { width: 1280, height: 800 } });
+    await checkStandby(browser, { label: 'desktop 1440×900', viewport: { width: 1440, height: 900 } });
     await checkStandby(browser, { label: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await checkStandby(browser, { label: 'reduced motion', reducedMotion: 'reduce' });
     await checkStandby(browser, { label: 'video failure', failVideo: true });

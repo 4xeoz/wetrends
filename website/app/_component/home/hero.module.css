@@ -426,7 +426,16 @@
     animation-name: move-copy, wrap-description;
   }
 
-  .guideSlot { width: 100%; }
+  .guideSlot { width: min(100%, 26rem, max(18rem, 50svh)); }
+
+  .preview[data-avatar-placement='hero']:not([data-avatar-measuring-contact]) .guideMedia {
+    aspect-ratio: 4 / 5;
+  }
+
+  .preview[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .guideMedia {
+    /* Begin the scroll transition in portrait and finish in the compact frame. */
+    aspect-ratio: calc(.8 + .8 * var(--avatar-scroll-progress));
+  }
 
   @keyframes move-copy {
     from { transform: translateX(calc(50cqw - 50%)); }
