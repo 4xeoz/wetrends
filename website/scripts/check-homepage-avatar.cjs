@@ -59,12 +59,14 @@ async function main() {
           }
           callbacks.onSessionId(sessionId);
           callbacks.onReady(sessionId);
+          window.avatarJourney.turn = callbacks.onUserTurn;
           window.avatarJourney.ask = async ({
             correlationId = 'first-english-turn',
             query = 'What web design services does WeTrends offer?',
             candidateResourceIds = ['service:web-design'],
+            announceTurn = true,
           } = {}) => {
-            callbacks.onUserTurn(correlationId);
+            if (announceTurn) callbacks.onUserTurn(correlationId);
             const answer = await callbacks.findPublicResources({
               sessionId,
               toolCallId: `tool-${correlationId}`,
@@ -100,7 +102,17 @@ async function main() {
     assert.equal(tokenRequests, 0);
     assert.equal(crossOrigin.status(), 403);
 
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    await start.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await start.evaluate((button) => document.activeElement === button), true);
+    const startStyle = await start.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.outlineColor, style.outlineWidth, style.outlineStyle];
+    });
+    assert.deepEqual(startStyle, ['rgb(199, 44, 91)', 'rgb(255, 255, 255)', '2px', 'solid']);
+    await start.click();
     await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
     assert.equal(tokenRequests, 1);
     assert.equal(await page.evaluate(() => window.avatarJourney.microphoneRequests), 1);
@@ -110,6 +122,37 @@ async function main() {
     assert.deepEqual(Object.keys(session).sort(), ['attemptId', 'expiresInSeconds', 'mode', 'sessionToken']);
     assert.equal(session.expiresInSeconds, 120);
     assert.equal(session.mode, 'substitute');
+
+    const statusPath = `${origin}/api/homepage-avatar/session/?attemptId=${session.attemptId}`;
+    const ownedStatus = await page.request.get(statusPath);
+    assert.equal((await ownedStatus.json()).attemptStatus, 'current');
+    const unowned = await browser.newContext();
+    try {
+      const unownedStatus = await unowned.request.get(statusPath);
+      assert.equal((await unownedStatus.json()).attemptStatus, 'unavailable');
+      const forged = { attemptId: session.attemptId, sessionId: session.attemptId };
+      const unownedClose = await unowned.request.delete(`${origin}/api/homepage-avatar/session/`, {
+        headers: { Origin: origin }, data: forged,
+      });
+      assert.equal(unownedClose.status(), 404);
+      const unownedResources = await unowned.request.post(`${origin}/api/homepage-avatar/resources/`, {
+        headers: { Origin: origin },
+        data: {
+          ...forged, toolCallId: 'unowned-tool', correlationId: 'unowned-turn',
+          query: 'What web design services does WeTrends offer?', candidateResourceIds: ['service:web-design'],
+        },
+      });
+      assert.equal(unownedResources.status(), 404);
+    } finally {
+      await unowned.close();
+    }
+    const proofCookies = (await page.context().cookies()).filter(({ name }) => name.startsWith('wetrends-avatar-'));
+    assert.equal(proofCookies.length, 1);
+    assert.equal(proofCookies[0].httpOnly, true);
+    assert.equal(proofCookies[0].sameSite, 'Strict');
+    assert.equal(proofCookies[0].path, '/api/homepage-avatar');
+    assert.ok(/^[a-zA-Z0-9_-]{43}$/.test(proofCookies[0].value));
+    assert.ok(proofCookies[0].value !== session.attemptId && proofCookies[0].value !== session.sessionToken);
 
     await page.evaluate(() => window.avatarJourney.ask());
     const [answer] = await page.evaluate(() => window.avatarJourney.answers);
@@ -137,11 +180,23 @@ async function main() {
     assert.deepEqual(educationResult.cards.map((card) => card.sourceId), ['case:nopeca']);
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
     const caseLink = clipboard.getByRole('link', { name: /Nopeca/ });
-    assert.equal(await caseLink.getAttribute('href', { timeout: 5_000 }), '/case-studies/nopeca/');
+    const destination = new URL(await caseLink.getAttribute('href', { timeout: 5_000 }), origin);
+    assert.equal(destination.origin, origin);
+    assert.equal(destination.pathname, '/api/homepage-avatar/destination/');
+    assert.deepEqual([...destination.searchParams.keys()].sort(), ['attemptId', 'sourceId', 'sourceRevision']);
+    assert.equal(destination.searchParams.get('attemptId'), session.attemptId);
+    const currentLink = await page.request.get(destination.href, { maxRedirects: 0 });
+    assert.equal(currentLink.status(), 303);
+    assert.equal(currentLink.headers().location, '/case-studies/nopeca/');
+    assert.match(currentLink.headers()['cache-control'], /no-store/);
+    const staleRevision = new URL(destination);
+    staleRevision.searchParams.set('sourceRevision', '0'.repeat(64));
+    const staleLink = await page.request.get(staleRevision.href, { maxRedirects: 0 });
+    assert.equal(staleLink.headers().location, '/#contact');
     await clipboard.getByText('help parents understand the offer', { exact: false }).waitFor();
     assert.equal(await clipboard.locator('img').count(), 1);
     assert.match(await clipboard.locator('img').getAttribute('src'), /nopeca-mockup\.png/);
-    const casePage = await page.request.get(`${origin}/case-studies/nopeca/`);
+    const casePage = await page.request.get(destination.href);
     assert.equal(casePage.status(), 200);
     const officialPage = await casePage.text();
     assert.match(officialPage, /Nopeca Case Study/);
@@ -154,10 +209,11 @@ async function main() {
     }));
     const websiteAnswer = await page.evaluate(() => window.avatarJourney.answers.at(-1));
     assert.match(websiteAnswer, /SEO Optimization.*CMS Integration/s);
-    assert.equal(await clipboard.getByRole('link', { name: /Web Design/ }).getAttribute('href'), '/services/web-design/');
+    const webDesignHref = await clipboard.getByRole('link', { name: /Web Design/ }).getAttribute('href');
     assert.equal(await caseLink.count(), 0);
-    const servicePage = await page.request.get(`${origin}/services/web-design/`);
+    const servicePage = await page.request.get(new URL(webDesignHref, origin).href);
     assert.equal(servicePage.status(), 200);
+    assert.equal(servicePage.url(), `${origin}/services/web-design/`);
     assert.match(await servicePage.text(), /SEO Optimization.*CMS Integration/s);
 
     await page.evaluate(() => window.avatarJourney.ask({
@@ -186,6 +242,23 @@ async function main() {
     assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information/);
     assert.equal(await clipboard.getByRole('link').count(), 0);
 
+    const [currentTurn, staleTurn, transcriptFallback] = await page.evaluate(async () => {
+      const journey = window.avatarJourney;
+      journey.turn('unknown', 'speech-start');
+      journey.turn('known-newer-speech', 'speech-start');
+      journey.turn('late-from-unknown', 'user-message');
+      await journey.ask({ correlationId: 'known-newer-speech', announceTurn: false });
+      await journey.ask({ correlationId: 'late-from-unknown', announceTurn: false });
+
+      journey.turn('unknown', 'speech-start');
+      journey.turn('current-transcript-fallback', 'user-message');
+      await journey.ask({ correlationId: 'current-transcript-fallback', announceTurn: false });
+      return journey.answers.slice(-3);
+    });
+    assert.match(currentTurn, /custom websites, e-commerce and Next\.js applications/);
+    assert.match(staleTurn, /Discard this search result/);
+    assert.match(transcriptFallback, /custom websites, e-commerce and Next\.js applications/);
+
     const closeNotice = page.waitForResponse((response) => {
       return response.url() === `${origin}/api/homepage-avatar/session/` && response.request().method() === 'DELETE';
     });
@@ -195,6 +268,8 @@ async function main() {
     await page.waitForFunction(() => window.avatarJourney.mediaStops === 1);
     assert.equal(await page.evaluate(() => window.avatarJourney.track.readyState), 'ended');
     assert.equal((await closeNotice).status(), 202);
+    const closedLink = await page.request.get(destination.href, { maxRedirects: 0 });
+    assert.equal(closedLink.headers().location, '/#contact');
     assert.equal(providerRequests, 0);
     console.log('PASS homepage opt-in, Nopeca Clipboard, CMS/SEO details, launch follow-up, quote fallback and local microphone release');
   } finally {

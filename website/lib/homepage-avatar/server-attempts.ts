@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { NextRequest, NextResponse } from 'next/server';
 import { getAvatarConfig, type AvatarConfig, type AvatarProviderConfig } from './server-config';
 import { reconcileAvatarClose } from './server-close';
 
@@ -10,6 +11,7 @@ const CORPUS_CHECK_INTERVAL_MS = 1_000;
 export type AvatarAttempt = {
   id: string;
   label: string;
+  browserProofHash: Buffer;
   createdAt: number;
   expiresAt: number;
   mode: AvatarConfig['mode'];
@@ -39,6 +41,24 @@ function discardExpiredAttempts(now: number) {
   }
 }
 
+function attemptCookieName(id: string) {
+  return `wetrends-avatar-${id}`;
+}
+
+function hashBrowserProof(proof: string) {
+  return createHash('sha256').update(proof).digest();
+}
+
+export function setAvatarAttemptCookie(response: NextResponse, attempt: AvatarAttempt, proof: string, origin: URL) {
+  response.cookies.set(attemptCookieName(attempt.id), proof, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: origin.protocol === 'https:',
+    path: '/api/homepage-avatar',
+    maxAge: ATTEMPT_LIFETIME_MS / 1000,
+  });
+}
+
 export function reserveAvatarAttempt(config: AvatarConfig) {
   const createdAt = Date.now();
   discardExpiredAttempts(createdAt);
@@ -47,9 +67,11 @@ export function reserveAvatarAttempt(config: AvatarConfig) {
   if (config.mode === 'live') server.homepageAvatarLiveReserved = true;
 
   const id = randomUUID();
+  const browserProof = randomBytes(32).toString('base64url');
   const attempt: AvatarAttempt = {
     id,
     label: `wetrends-homepage-${id}`,
+    browserProofHash: hashBrowserProof(browserProof),
     createdAt,
     expiresAt: createdAt + ATTEMPT_LIFETIME_MS,
     mode: config.mode,
@@ -71,13 +93,15 @@ export function reserveAvatarAttempt(config: AvatarConfig) {
     currentAvatarConfig(attempt, config);
   }, CORPUS_CHECK_INTERVAL_MS);
   attempt.corpusMonitor.unref();
-  return attempt;
+  return { attempt, browserProof };
 }
 
-export function getAvatarAttempt(id: string, config: AvatarProviderConfig) {
+export function getAvatarAttempt(request: NextRequest, id: string, config: AvatarProviderConfig) {
   discardExpiredAttempts(Date.now());
   const attempt = attempts.get(id);
-  if (!attempt || attempt.mode !== config.mode || attempt.apiKeyId !== config.apiKeyId ||
+  const proof = request.cookies.get(attemptCookieName(id))?.value;
+  if (!attempt || !proof || !/^[a-z0-9_-]{43}$/i.test(proof) ||
+    !attempt.browserProofHash || !timingSafeEqual(attempt.browserProofHash, hashBrowserProof(proof)) || attempt.mode !== config.mode || attempt.apiKeyId !== config.apiKeyId ||
     attempt.organizationId !== config.organizationId || attempt.personaId !== config.personaId ||
     attempt.knowledgeGroupId !== config.knowledgeGroupId) {
     return null;

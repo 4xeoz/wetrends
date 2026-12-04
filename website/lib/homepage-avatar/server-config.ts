@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { NextResponse } from 'next/server';
+
 import { readActiveCorpus, resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
 import { UUID_PATTERN } from './contract';
 import { isSubstituteId, SUBSTITUTE_KNOWLEDGE_GROUP_ID, substituteSourceBindings } from './substitute-bindings';
@@ -72,18 +74,23 @@ export function getAvatarConfig(provider: AvatarProviderConfig): AvatarConfig | 
   }
 }
 
-export function acceptsAvatarRequest(request: Request, config: AvatarProviderConfig) {
+export function acceptsAvatarRequest(
+  request: Request,
+  config: AvatarProviderConfig,
+  { allowDirectNavigation = false } = {},
+) {
   const host = request.headers.get('host');
   const forwardingHost = request.headers.get('x-forwarded-host');
   if (host !== config.origin.host || (forwardingHost && forwardingHost !== host)) return false;
   const origin = request.headers.get('origin');
   const fetchSite = request.headers.get('sec-fetch-site');
-  if (fetchSite && fetchSite !== 'same-origin') return false;
+  const directNavigation = allowDirectNavigation && request.method === 'GET' && fetchSite === 'none';
+  if (fetchSite && fetchSite !== 'same-origin' && !directNavigation) return false;
   return request.method === 'GET' ? !origin || origin === config.origin.origin : origin === config.origin.origin;
 }
 
 export function avatarResponse(body: object, status = 200) {
-  return Response.json(body, {
+  return NextResponse.json(body, {
     status,
     headers: {
       'Cache-Control': 'private, no-store, max-age=0',

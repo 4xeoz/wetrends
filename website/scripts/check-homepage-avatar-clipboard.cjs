@@ -76,6 +76,11 @@ async function main() {
     await guide.getByRole('button', { name: 'Start voice guide' }).click();
     await status.getByText('Ready. Ask a question in English.').waitFor();
 
+    const openCard = async (name, pathname) => {
+      const href = await clipboard.getByRole('link', { name }).getAttribute('href');
+      const response = await page.request.get(new URL(href, origin).href, { maxRedirects: 0 });
+      assert.equal(response.headers().location, pathname);
+    };
     const ask = (call) => page.evaluate((request) => window.clipboardJourney.ask(request), call);
     const educationQuery = 'Could you show me an education website case study for an education team?';
     const admissionsQuery = 'What about an example of a university admissions website?';
@@ -84,7 +89,7 @@ async function main() {
       query: educationQuery,
     });
     assert.match(education, /Nopeca.*help parents understand the offer/s);
-    assert.equal(await clipboard.getByRole('link', { name: /Nopeca/ }).getAttribute('href'), '/case-studies/nopeca/');
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
     assert.equal(await clipboard.getByRole('link').count(), 1);
 
     const bothResources = await ask({
@@ -95,8 +100,8 @@ async function main() {
     assert.match(bothResources, /help parents understand the offer/);
     assert.equal(bothResources.match(/Nopeca is a published/g)?.length, 1);
     assert.match(bothResources, /custom websites, e-commerce and Next\.js applications/);
-    assert.equal(await clipboard.getByRole('link', { name: /Nopeca/ }).getAttribute('href'), '/case-studies/nopeca/');
-    assert.equal(await clipboard.getByRole('link', { name: /Web Design/ }).getAttribute('href'), '/services/web-design/');
+    await openCard(/Nopeca/, '/case-studies/nopeca/');
+    await openCard(/Web Design/, '/services/web-design/');
     assert.equal(await clipboard.getByRole('link').count(), 2);
 
     assert.match(await ask({ correlationId: 'university-admissions', query: admissionsQuery }), noMatch);

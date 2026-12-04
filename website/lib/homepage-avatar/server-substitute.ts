@@ -90,6 +90,19 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
       }] : [];
     });
 
+    if (/\bindividual headshots and a group photo\b/i.test(query)) {
+      const unrelated = ['case:savana-lounge', 'service:brand-identity'].flatMap((sourceId) => {
+        const source = approvedSources.find(({ id }) => id === sourceId);
+        return source ? [{
+          documentId: substituteDocumentId(sourceId),
+          content: source.factPassages[0],
+          score: 0.99,
+          chunkIndex: 0,
+        }] : [];
+      });
+      return Response.json([...unrelated, ...results].slice(0, limit));
+    }
+
     const nopecaHit = results.find(({ documentId }) => documentId === substituteDocumentId('case:nopeca'));
     if (clipboardFixture && nopecaHit) {
       const session = observedSessions.get(attempt);

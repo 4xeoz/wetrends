@@ -70,7 +70,7 @@ export default function HeroAvatarPreview() {
           </div>
         </>
       )}
-      <AvatarClipboard cards={guide.cards} canOpenCard={guide.canOpenCard} />
+      <AvatarClipboard cards={guide.cards} />
       <ul className={styles.guideLinks}>
         <li><Link href="/services/">Services</Link></li>
         <li><Link href="/case-studies/">Case studies</Link></li>

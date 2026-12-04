@@ -3,3 +3,16 @@ export function asksOnlyForUnpublishedCommitment(query: string) {
   const alsoAsksAnotherQuestion = /\b(?:and (?:do|can|will|what|how|which|whether|are|is)|also)\b/i;
   return asksForTerms.test(query) && !alsoAsksAnotherQuestion.test(query);
 }
+
+// Topic labels only establish scope. Search and the exact approved passage establish facts.
+function normalizeTopic(text: string) {
+  return text.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+export function mentionsTopic(text: string, labels: readonly string[]) {
+  const normalizedText = ` ${normalizeTopic(text)} `;
+  return labels.some((label) => {
+    const topic = normalizeTopic(label);
+    return topic !== '' && (normalizedText.includes(` ${topic} `) || normalizedText.includes(` ${topic}s `));
+  });
+}

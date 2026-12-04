@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution } from './contract';
+import { AVATAR_DESTINATION_PATH, SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution } from './contract';
 import type { AvatarAttempt } from './server-attempts';
 import type { AvatarConfig, AvatarProviderConfig } from './server-config';
 import { respondAsAnam } from './server-substitute';
@@ -120,7 +120,7 @@ export async function findPublicResource(
   if (!isCurrent() || !parsed.success || signal.aborted) return null;
 
   const passagesBySource = new Map<PublicSource, Set<string>>();
-  for (const hit of parsed.data) {
+  for (const hit of parsed.data.slice(0, KNOWLEDGE_SEARCH_HIT_LIMIT)) {
     const candidate = searchHit.safeParse(hit);
     if (!candidate.success) continue;
     const source = config.corpus.sourcesByDocument.get(candidate.data.documentId.toLowerCase());
@@ -140,7 +140,10 @@ export async function findPublicResource(
   for (const [source, passages] of passagesBySource) {
     const facts = source.factPassages.filter((passage) => passages.has(passage)).join('\n\n');
     if (!facts || !source.matchesQuery(query, facts)) continue;
-    const card = candidates.has(source.id) ? source.card : undefined;
+    const params = new URLSearchParams({ attemptId: attempt.id, sourceId: source.id, sourceRevision: source.revision });
+    const card = candidates.has(source.id) && source.card
+      ? { ...source.card, href: `${AVATAR_DESTINATION_PATH}?${params}` }
+      : undefined;
     const result = {
       facts,
       card,

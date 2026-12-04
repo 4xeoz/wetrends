@@ -13,6 +13,7 @@ type CloseResult =
 
 type CloseCheck = {
   hint?: string;
+  checkedHint?: string;
   pending?: Promise<CloseResult>;
   terminal?: Extract<CloseResult, { status: 'terminal' }>;
 };
@@ -48,6 +49,7 @@ async function findAttemptSession(config: AvatarProviderConfig, attempt: AvatarA
 
 async function checkClose(config: AvatarProviderConfig, attempt: AvatarAttempt, check: CloseCheck): Promise<CloseResult> {
   const signal = AbortSignal.timeout(10_000);
+  const verify = (id: string) => verifyAvatarSession(config, attempt, id, signal).catch(() => null);
   let mayStop = config.mode === 'substitute' || process.env.HOMEPAGE_AVATAR_ANAM_ALLOW_STOP === 'true';
   let result: CloseResult = { status: 'provider-unavailable' };
   let stopRequested = false;
@@ -57,19 +59,21 @@ async function checkClose(config: AvatarProviderConfig, attempt: AvatarAttempt, 
       if (delay) await wait(delay, undefined, { signal });
       if (Date.now() >= attempt.expiresAt) break;
 
-      let sessionId = attempt.verifiedSessionId ?? check.hint;
-      if (!sessionId) {
+      const verifiedId = attempt.verifiedSessionId;
+      const hint = check.hint;
+      const requestedId = verifiedId ?? hint;
+      check.checkedHint = hint;
+      let session = requestedId ? await verify(requestedId) : null;
+      if (!session && !verifiedId) {
         const match = await findAttemptSession(config, attempt, signal);
         if (match.status) {
-          result = match;
+          result = hint && match.status === 'session-not-observed' ? { status: 'identity-unconfirmed' } : match;
           continue;
         }
-        sessionId = match.sessionId;
+        session = await verify(match.sessionId);
       }
-
-      const session = await verifyAvatarSession(config, attempt, sessionId, signal);
       if (!session) {
-        if (!attempt.verifiedSessionId) result = { status: 'identity-unconfirmed' };
+        if (!verifiedId) result = { status: 'identity-unconfirmed' };
         continue;
       }
 
@@ -106,9 +110,15 @@ export function reconcileAvatarClose(config: AvatarProviderConfig, attempt: Avat
   }
   if (check.terminal) return Promise.resolve(check.terminal);
   if (hint) check.hint = hint;
-  if (check.pending) return check.pending;
-
   const currentCheck = check;
+  if (currentCheck.pending) {
+    return currentCheck.pending.then((result) => {
+      if (!hint || result.status === 'terminal' || currentCheck.checkedHint === hint) return result;
+      return reconcileAvatarClose(config, attempt, hint);
+    });
+  }
+
+  currentCheck.checkedHint = undefined;
   currentCheck.pending = checkClose(config, attempt, currentCheck).then((result) => {
     if (result.status === 'terminal') currentCheck.terminal = result;
     currentCheck.hint = undefined;

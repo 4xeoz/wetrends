@@ -21,6 +21,8 @@ async function withGuide(browser, test) {
         tracks: [],
         connections: [],
         closures: [],
+        closeRequests: [],
+        closeFailures: [],
         tokenRequests: 0,
         permission: 'grant',
         token: 'normal',
@@ -46,6 +48,10 @@ async function withGuide(browser, test) {
       const fetchRequest = window.fetch.bind(window);
       window.fetch = async (input, options) => {
         if (input === sessionPath && options?.method === 'DELETE') {
+          probe.closeRequests.push(JSON.parse(options.body));
+          const failure = probe.closeFailures.shift();
+          if (failure === 'transport') throw new TypeError('Synthetic connection failure');
+          if (failure === 'http') return new Response(null, { status: 503 });
           const response = await fetchRequest(input, options);
           probe.closures.push({
             hint: JSON.parse(options.body).sessionId,
@@ -73,6 +79,10 @@ async function withGuide(browser, test) {
             callbacks.onSessionId(sessionId);
             callbacks.onReady(sessionId);
             settleConnection?.();
+          },
+          reportUnverifiedId() {
+            sessionId = attemptId;
+            callbacks.onSessionId(sessionId);
           },
           disconnect() {
             callbacks.onClosed();
@@ -190,6 +200,27 @@ const scenarios = {
     await expectFallback(guide, 'Voice conversations are currently unavailable.');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[2].readyState), 'ended');
   },
+  async closeRetry(page, guide) {
+    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
+    await page.evaluate(() => { window.avatarStartup.closeFailures = ['http', 'transport']; });
+    await guide.getByRole('button', { name: 'Close voice guide' }).click();
+    await expectFallback(guide, 'Voice conversation ended.');
+    assert.deepEqual(await page.evaluate(() => {
+      const { tracks, connections } = window.avatarStartup;
+      return [tracks[0].readyState, connections[0].stops];
+    }), ['ended', 1]);
+
+    await page.waitForFunction(() => window.avatarStartup.closures.length === 1, undefined, { timeout: 5_000 });
+    const { requests, closure, id } = await page.evaluate(() => ({
+      requests: window.avatarStartup.closeRequests,
+      closure: window.avatarStartup.closures[0],
+      id: window.avatarStartup.connections[0].attemptId,
+    }));
+    assert.deepEqual(requests, Array(3).fill({ attemptId: id, sessionId: id }));
+    assert.equal(closure.result.status, 'terminal');
+    assert.equal(closure.result.sessionId, id);
+  },
   async lateConnection(page, guide) {
     await page.evaluate(() => { window.avatarStartup.connection = 'hold'; });
     await guide.getByRole('button', { name: 'Start voice guide' }).click();
@@ -221,10 +252,11 @@ const scenarios = {
   },
 };
 
-async function closeWithoutHint(page, guide) {
+async function closeWithList(page, guide, useUnverifiedHint = false) {
   await page.evaluate(() => { window.avatarStartup.connection = 'hold'; });
   await guide.getByRole('button', { name: 'Start voice guide' }).click();
   await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
+  if (useUnverifiedHint) await page.evaluate(() => window.avatarStartup.connections[0].reportUnverifiedId());
   await guide.getByRole('button', { name: 'Cancel voice guide' }).click();
   await expectFallback(guide, 'Voice guide startup cancelled.');
   await page.waitForFunction(() => window.avatarStartup.closures.length === 1, undefined, { timeout: 12_000 });
@@ -232,20 +264,31 @@ async function closeWithoutHint(page, guide) {
     closure: window.avatarStartup.closures[0],
     attemptId: window.avatarStartup.connections[0].attemptId,
   }));
-  assert.equal(details.closure.hint, undefined);
+  assert.equal(details.closure.hint, useUnverifiedHint ? details.attemptId : undefined);
   return details;
 }
 
 const listScenarios = {
   async delayedList(page, guide) {
-    const { closure, attemptId } = await closeWithoutHint(page, guide);
+    const { closure, attemptId } = await closeWithList(page, guide);
+    assert.equal(closure.result.status, 'terminal');
+    const providerId = (attemptId.startsWith('a') ? 'b' : 'a') + attemptId.slice(1);
+    assert.equal(closure.result.sessionId, providerId);
+    assert.ok(closure.result.endTime && closure.result.exitStatus);
+  },
+  async delayedListWithUnverifiedHint(page, guide) {
+    const { closure, attemptId } = await closeWithList(page, guide, true);
     assert.equal(closure.result.status, 'terminal');
     const providerId = (attemptId.startsWith('a') ? 'b' : 'a') + attemptId.slice(1);
     assert.equal(closure.result.sessionId, providerId);
     assert.ok(closure.result.endTime && closure.result.exitStatus);
   },
   async fuzzyList(page, guide) {
-    const { closure } = await closeWithoutHint(page, guide);
+    const { closure } = await closeWithList(page, guide);
+    assert.deepEqual(closure.result, { status: 'identity-unconfirmed' });
+  },
+  async fuzzyListWithUnverifiedHint(page, guide) {
+    const { closure } = await closeWithList(page, guide, true);
     assert.deepEqual(closure.result, { status: 'identity-unconfirmed' });
   },
 };

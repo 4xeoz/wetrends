@@ -65,17 +65,18 @@ async function main() {
     await guide.getByRole('button', { name: 'Start voice guide' }).click();
     await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
 
-    await ask(page, {
+    const headshots = await ask(page, {
       correlationId: 'team-headshots',
       query: 'Can you take individual headshots and a group photo for our team?',
-      candidateResourceIds: ['public:photoshoots'],
+      candidateResourceIds: ['case:savana-lounge', 'service:brand-identity', 'public:photoshoots'],
     }, {
       sourceId: 'public:photoshoots',
       passage: /consistent individual and group photography/i,
     });
+    assert.doesNotMatch(headshots, /Savana Lounge|brand guidelines/i);
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
     const photoshootsLink = clipboard.getByRole('link', { name: /Photoshoots/ });
-    assert.equal(await photoshootsLink.getAttribute('href'), '/photoshoots/');
+    const photoshootsHref = await photoshootsLink.getAttribute('href');
 
     await ask(page, {
       correlationId: 'conference-coverage',
@@ -86,7 +87,7 @@ async function main() {
       passage: /photography and video for conferences, launches, awards and company events/i,
     });
     const eventsLink = clipboard.getByRole('link', { name: /Corporate Events/ });
-    assert.equal(await eventsLink.getAttribute('href'), '/events/corporate/');
+    const eventsHref = await eventsLink.getAttribute('href');
     assert.equal(await photoshootsLink.count(), 0);
 
     const partial = await ask(page, {
@@ -101,6 +102,16 @@ async function main() {
     assert.doesNotMatch(partial, /Brighton|£500|guaranteed package/i);
     assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
 
+    await ask(page, {
+      correlationId: 'restaurant-brand-example',
+      query: 'Do you have a restaurant brand case study?',
+      candidateResourceIds: ['case:savana-lounge'],
+    }, {
+      sourceId: 'case:savana-lounge',
+      passage: /Savana Lounge.*independent restaurant/s,
+    });
+    await clipboard.getByRole('link', { name: /Savana Lounge/ }).waitFor();
+
     const unsupported = await readTurn(page, {
       correlationId: 'studio-booking',
       query: 'Can you reserve Studio 84 for 30 June and confirm the deposit?',
@@ -111,12 +122,13 @@ async function main() {
     assert.deepEqual(unsupported.result.cards, []);
     await clipboard.waitFor({ state: 'hidden' });
 
-    for (const [pathname, copy] of [
-      ['/photoshoots/', /consistent individual and group photography/i],
-      ['/events/corporate/', /photography and video for conferences/i],
+    for (const [href, pathname, copy] of [
+      [photoshootsHref, '/photoshoots/', /consistent individual and group photography/i],
+      [eventsHref, '/events/corporate/', /photography and video for conferences/i],
     ]) {
-      const publicPage = await page.request.get(`${origin}${pathname}`);
+      const publicPage = await page.request.get(new URL(href, origin).href);
       assert.equal(publicPage.status(), 200);
+      assert.equal(publicPage.url(), `${origin}${pathname}`);
       const html = await publicPage.text();
       assert.match(html, copy);
       assert.ok(html.includes(`rel="canonical" href="https://wetrends.co.uk${pathname}"`));

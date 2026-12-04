@@ -8,7 +8,7 @@ export type AvatarProviderCallbacks = {
   onReady(sessionId: string): void;
   onClosed(): void;
   onAudioBlocked(): void;
-  onUserTurn(correlationId: string): void;
+  onUserTurn(correlationId: string, source?: 'speech-start' | 'user-message'): void;
   onVisitorActivity?(speaking: boolean): void;
   onGuideAudio?(stream: MediaStream): void;
   findPublicResources(call: ResourceToolCall): Promise<string>;
@@ -108,14 +108,14 @@ export async function createAvatarProvider(session: AvatarSession, callbacks: Av
   client.addListener(AnamEvent.USER_SPEECH_STARTED, (id) => {
     if (stopped) return;
     callbacks.onVisitorActivity?.(true);
-    callbacks.onUserTurn(id);
+    callbacks.onUserTurn(id, 'speech-start');
   });
   client.addListener(AnamEvent.USER_SPEECH_ENDED, () => {
     if (!stopped) callbacks.onVisitorActivity?.(false);
   });
   client.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, ({ role, correlationId }) => {
     if (!stopped && role === MessageRole.USER && correlationId && correlationId !== 'unknown') {
-      callbacks.onUserTurn(correlationId);
+      callbacks.onUserTurn(correlationId, 'user-message');
     }
   });
 

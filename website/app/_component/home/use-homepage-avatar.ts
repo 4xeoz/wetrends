@@ -6,7 +6,7 @@ import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '
 import {
   AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
   STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
-  type AvatarSession, type ResourceCard, type ResourceResolution,
+  type AvatarSession, type ClipboardResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
 
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
@@ -14,6 +14,13 @@ export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'rea
 
 const CORPUS_CHECK_INTERVAL_MS = 1_000;
 const CORPUS_CHECK_TIMEOUT_MS = 3_000;
+const CLOSE_NOTICE_TIMEOUT_MS = 12_000;
+const CLOSE_RETRY_DELAYS_MS = [250, 750] as const;
+
+type CloseNotice = {
+  sessionId?: string;
+  status: 'pending' | 'acknowledged' | 'exhausted';
+};
 
 type Availability = {
   available: boolean;
@@ -28,7 +35,7 @@ type Attempt = {
   provider?: AvatarProvider;
   attemptId?: string;
   sessionId?: string;
-  lastCloseNotice?: string;
+  closeNotice?: CloseNotice;
   ready: boolean;
   idle: ReturnType<typeof createAvatarIdleMonitor>;
   connectionTimer?: number;
@@ -44,18 +51,31 @@ function stopMicrophone(stream: MediaStream) {
 }
 
 function notifyAttemptClosed(attempt: Attempt) {
-  if (!attempt.attemptId) return;
-  const hint = attempt.sessionId ?? '';
-  if (attempt.lastCloseNotice === hint) return;
-  attempt.lastCloseNotice = hint;
-  void fetch(AVATAR_SESSION_PATH, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ attemptId: attempt.attemptId, sessionId: attempt.sessionId }),
-    keepalive: true,
-  }).catch(() => {
-    // Navigation can outlast the browser's best-effort close request.
-  });
+  if (!attempt.attemptId || (attempt.closeNotice && attempt.closeNotice.sessionId === attempt.sessionId)) return;
+  const attemptId = attempt.attemptId;
+  const notice: CloseNotice = { sessionId: attempt.sessionId, status: 'pending' };
+  attempt.closeNotice = notice;
+
+  const deliver = async (retry: number) => {
+    // A newly discovered provider ID takes precedence over retries of the older notice.
+    if (attempt.closeNotice !== notice || notice.status !== 'pending') return;
+    const response = await fetch(AVATAR_SESSION_PATH, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attemptId, sessionId: notice.sessionId }),
+      keepalive: true,
+      signal: AbortSignal.timeout(CLOSE_NOTICE_TIMEOUT_MS),
+    }).catch(() => null);
+    if (attempt.closeNotice !== notice) return;
+    if (response?.ok) {
+      notice.status = 'acknowledged';
+      return;
+    }
+    const delay = CLOSE_RETRY_DELAYS_MS[retry];
+    if (delay === undefined) notice.status = 'exhausted';
+    else window.setTimeout(() => { void deliver(retry + 1); }, delay);
+  };
+  void deliver(0);
 }
 
 function stopProvider(attempt: Attempt) {
@@ -94,7 +114,7 @@ export function useHomepageAvatar() {
   const available = connectionTimeoutMs !== null;
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
-  const [cards, setCards] = useState<ResourceCard[]>([]);
+  const [cards, setCards] = useState<ClipboardResourceCard[]>([]);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
 
@@ -281,9 +301,12 @@ export function useHomepageAvatar() {
         onGuideAudio(stream) {
           if (isCurrent()) attempt.idle.useGuideAudio(stream);
         },
-        onUserTurn(id) {
+        onUserTurn(id, source = 'speech-start') {
           if (!isCurrent() || !attempt.ready) return;
-          if (id === 'unknown' || !EVENT_ID_PATTERN.test(id)) {
+          const knownId = id !== 'unknown' && EVENT_ID_PATTERN.test(id);
+          // Text events may arrive after a later speech start. Use their ID only as a fallback.
+          if (source === 'user-message' && (attempt.turnId || !knownId)) return;
+          if (!knownId) {
             attempt.turnId = undefined;
           } else {
             if (attempt.seenTurns.has(id)) return;
@@ -361,13 +384,6 @@ export function useHomepageAvatar() {
     cards,
     videoSlot,
     start,
-    async canOpenCard() {
-      const attempt = active.current;
-      const turn = attempt?.turnId;
-      const search = attempt?.toolRequest;
-      return Boolean(attempt?.ready && turn && search && await confirmAttempt(attempt) &&
-        active.current === attempt && attempt.turnId === turn && attempt.toolRequest === search && !search.signal.aborted);
-    },
     close: () => finish(active.current?.ready ? 'ended' : 'cancelled'),
     resumeAudio: () => {
       const attempt = active.current;

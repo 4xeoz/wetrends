@@ -39,9 +39,10 @@ async function main() {
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
   });
   try {
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await context.newPage();
     let providerRequests = 0;
-    await page.route('**/*', (route) => {
+    await context.route('**/*', (route) => {
       const target = new URL(route.request().url());
       if (target.hostname === 'anam.ai' || target.hostname.endsWith('.anam.ai')) providerRequests += 1;
       return target.origin === origin ? route.continue() : route.abort();
@@ -50,6 +51,9 @@ async function main() {
       const journey = window.withdrawalJourney = { tracks: [], sessions: [], closures: [] };
       const fetch = window.fetch.bind(window);
       window.fetch = async (input, options) => {
+        if (journey.holdPolling && typeof input === 'string' && input.startsWith(sessionPath + '?')) {
+          await new Promise((release) => { journey.releasePolling = release; });
+        }
         const holdResult = input === resourcesPath && JSON.parse(options.body).correlationId === 'held-during-withdrawal';
         const response = await fetch(input, holdResult ? { ...options, signal: undefined } : options);
         if (input === sessionPath && options?.method === 'DELETE') {
@@ -120,9 +124,32 @@ async function main() {
     await ready.waitFor();
     const firstAnswer = await ask(0, nopecaQuestion);
     assert.match(firstAnswer, /Nopeca.*help parents/s);
-    await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
+    const nopecaLink = clipboard.getByRole('link', { name: /Nopeca/ });
+    const originalHref = await nopecaLink.getAttribute('href');
+    const newTab = context.waitForEvent('page', { timeout: 8_000 });
+    await nopecaLink.click({ button: 'middle' });
+    const published = await newTab;
+    await published.waitForURL(`${origin}/case-studies/nopeca/`, { timeout: 8_000 });
+    await published.close();
 
+    const directlyOpened = await context.newPage();
+    await directlyOpened.goto(new URL(originalHref, origin).href);
+    assert.equal(directlyOpened.url(), `${origin}/case-studies/nopeca/`);
+    await directlyOpened.close();
+
+    // Keep the old anchor visible while the manifest changes, as between browser polls.
+    await page.evaluate(() => { window.withdrawalJourney.holdPolling = true; });
     await replaceManifest(manifest, remaining);
+    assert.equal(await nopecaLink.getAttribute('href'), originalHref);
+    // Open the visible anchor URL directly, as the browser's context menu can do.
+    const staleTab = await context.newPage();
+    await staleTab.goto(new URL(originalHref, origin).href);
+    assert.equal(staleTab.url(), `${origin}/#contact`);
+    await staleTab.close();
+    await page.evaluate(() => {
+      window.withdrawalJourney.holdPolling = false;
+      window.withdrawalJourney.releasePolling?.();
+    });
     const firstSessionId = await expectClosure(0);
     assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
     console.log('PASS homepage withdraws a published Resource Card and ends the affected conversation without a follow-up');
@@ -170,8 +197,10 @@ async function main() {
     await ready.waitFor();
     assert.match(await ask(3, nopecaQuestion), /No approved information/);
     assert.match(await ask(3, webDesignQuestion), /custom websites, e-commerce and Next\.js applications/);
-    await guide.getByRole('button', { name: 'Close voice guide' }).click();
-    await status.getByText('Voice conversation ended.').waitFor();
+    const webDesignLink = clipboard.getByRole('link', { name: /Web Design/ });
+    await webDesignLink.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${origin}/services/web-design/`, { timeout: 8_000 });
     assert.equal(providerRequests, 0);
     console.log('PASS an expired binding closes the old call and a fresh substitute call can still retrieve non-expired sources');
   } finally {

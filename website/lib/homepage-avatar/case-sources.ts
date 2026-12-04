@@ -1,6 +1,15 @@
 import { caseStudies, type CaseStudy } from '../case-studies-data';
-import { asksOnlyForUnpublishedCommitment } from './question-scope';
+import { asksOnlyForUnpublishedCommitment, mentionsTopic } from './question-scope';
 import { projectPublicSource } from './source-projection';
+
+const industryAliases: Readonly<Record<string, readonly string[]>> = {
+  Hospitality: ['restaurant', 'dining', 'food and drink'],
+  'Language School': ['language education', 'language learning', 'language teaching'],
+  Healthcare: ['health care', 'medical clinic', 'health clinic'],
+  'Healthcare AI': ['medical ai', 'clinical ai'],
+};
+
+const portfolioRequest = /\b(?:examples?|case stud(?:y|ies)|portfolio|past work|projects?|clients?|built|created|designed|done|made)\b/i;
 
 function projectCaseSource(study: CaseStudy) {
   return projectPublicSource({
@@ -20,7 +29,10 @@ function projectCaseSource(study: CaseStudy) {
     },
     matchesQuery: (query) => {
       if (asksOnlyForUnpublishedCommitment(query) || /\buniversit(?:y|ies)\b/i.test(query)) return false;
-      return study.slug !== 'nopeca' || isNopecaQuery(query);
+      if (study.slug === 'nopeca') return isNopecaQuery(query);
+      const industryTopics = [study.industry, ...(industryAliases[study.industry] ?? [])];
+      return mentionsTopic(query, [study.client]) ||
+        portfolioRequest.test(query) && mentionsTopic(query, [...industryTopics, study.service]);
     },
   });
 }
@@ -31,7 +43,7 @@ function isNopecaQuery(query: string) {
   if (/\bnopeca\b/i.test(query)) return true;
   return /\b(education|educational|schools?|learning providers?)\b/i.test(query) &&
     /\b(websites?|web design|web development|sites?)\b/i.test(query) &&
-    /\b(examples?|case stud(?:y|ies)|portfolio|projects?|clients?|built|created|designed|done|made)\b/i.test(query);
+    portfolioRequest.test(query);
 }
 
 export const caseSources = caseStudies.map(projectCaseSource);

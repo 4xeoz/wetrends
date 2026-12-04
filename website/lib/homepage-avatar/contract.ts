@@ -1,5 +1,6 @@
 export const AVATAR_SESSION_PATH = '/api/homepage-avatar/session/';
 export const AVATAR_RESOURCES_PATH = '/api/homepage-avatar/resources/';
+export const AVATAR_DESTINATION_PATH = '/api/homepage-avatar/destination/';
 export const PUBLIC_RESOURCES_TOOL = 'find_public_resources';
 export const NO_RESOURCE_FACTS = 'No approved information was found for this question. Say what is missing and offer the existing WeTrends enquiry route if helpful.';
 export const STALE_RESOURCE_RESULT = 'Discard this search result and continue with the current question.';
@@ -39,8 +40,10 @@ export type ResourceCard = {
   image?: string;
 };
 
+export type ClipboardResourceCard = ResourceCard & { href: string };
+
 export type ResourceResolution = {
   facts: string;
-  cards: ResourceCard[];
+  cards: ClipboardResourceCard[];
   evidence: { sourceId: string; sourceRevision: string }[];
 };
