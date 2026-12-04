@@ -2,19 +2,32 @@
   display: flow-root;
 }
 
+[data-avatar-placement='hero']:not([data-avatar-measuring-contact]) .viewport {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 1px);
+}
+
+[data-avatar-placement='hero']:not([data-avatar-measuring-contact]) .panel {
+  margin: 12px 0 4px;
+}
+
+:is([data-avatar-placement='hero'], [data-avatar-placement='corner']):not([data-avatar-measuring-contact]) .panel {
+  padding: 12px;
+  border: 1px solid #ffffff36;
+  border-radius: 16px;
+  background: #28121cf5;
+  box-shadow: 0 16px 40px #33091c50;
+}
+
 [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
   position: absolute;
   inset-inline: 0;
   bottom: calc(100% + 12px);
   max-height: min(18rem, calc(100dvh - 100% - var(--avatar-bottom, 16px) - 24px));
   margin: 0;
-  padding: 12px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #ffffff36;
-  border-radius: 16px;
-  background: #28121cf5;
-  box-shadow: 0 16px 40px #33091c50;
 }
 
 @media (min-width: 1024px) {

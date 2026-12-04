@@ -4,10 +4,11 @@
   --preview-delay: calc(var(--intro-hold) + 650ms);
   --copy-easing: cubic-bezier(.35, 0, .15, 1);
   --guide-accent: #C72C5B;
+  --avatar-hero-clipboard-height: 0px;
 
   position: relative;
   display: flex;
-  min-height: max(600px, 100svh);
+  min-height: calc(max(600px, 100svh) + var(--avatar-hero-clipboard-height));
   flex-direction: column;
   padding-top: 72px;
   color: white;
@@ -23,7 +24,7 @@
   grid-template-areas: "copy" "analytics" "guide";
   width: min(100%, 1472px);
   margin-inline: auto;
-  padding: 26px clamp(18px, 4.25vw, 65px);
+  padding: 26px clamp(18px, 4.25vw, 65px) calc(26px + var(--avatar-hero-clipboard-height));
 }
 
 .copy { grid-area: copy; min-width: 0; text-align: center; }
@@ -283,7 +284,7 @@
     animation-fill-mode: both;
   }
 
-  .guideReveal:has([data-avatar-placement='hero']) { overflow: clip; }
+  .guideReveal:has([data-avatar-placement='hero'][data-avatar-active='false']) { overflow: clip; }
 
   @keyframes expand-guide {
     from { grid-template-rows: minmax(0, 0fr); padding-top: 0; }
@@ -300,7 +301,11 @@
     grid-template-areas: "copy guide" "analytics analytics";
     column-gap: var(--column-gap);
     container-type: inline-size;
+    padding-bottom: 26px;
   }
+
+  .analyticsSlot { margin-top: var(--avatar-hero-clipboard-height); }
+  .analyticsSlot:not(:empty) { margin-top: calc(24px + var(--avatar-hero-clipboard-height)); }
 
   .copy { text-align: start; }
 

@@ -30,6 +30,67 @@ async function expectCornerClipboard(page, guide, clipboard, close, placement) {
   }), true, 'Voice controls stay focused and reachable when Clipboard opens');
 }
 
+async function checkHeroClipboardExpansion(browser) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    const mobile = viewport.width < 1024;
+    const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.addInitScript(installClipboardSubstitute);
+      await page.goto(origin);
+      await page.getByRole('button', { name: 'Decline', exact: true }).click();
+      const heading = page.getByRole('heading', { level: 1 });
+      const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+      const close = guide.getByRole('button', { name: 'Close voice guide' });
+      const player = guide.locator('video');
+      await guide.getByRole('button', { name: /^(Start voice guide|Talk To Your Guide)$/ }).click();
+      await guide.getByText('Ready. Ask a question in English.').waitFor();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      await close.evaluate((button) => button.focus({ preventScroll: true }));
+      const documentElement = await page.locator('html').elementHandle();
+      const visiblePlayer = await player.elementHandle();
+      const bounds = () => Promise.all([heading.boundingBox(), player.boundingBox(), close.boundingBox()]);
+      const before = await bounds();
+
+      const result = await page.evaluate(() => window.clipboardJourney.ask({
+        correlationId: 'expand-clipboard-in-hero',
+        query: 'Do you design websites for education clients, and what web design services do you offer?',
+        candidateResourceIds: ['case:nopeca', 'service:web-design'],
+      }));
+      assert.match(result, /Nopeca/);
+      const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+      await clipboard.waitFor();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+      const after = await bounds();
+      for (const [index, label] of ['Hero heading', 'Avatar player', 'Close voice guide'].entries()) {
+        for (const coordinate of ['x', 'y', 'width', 'height']) {
+          assert.ok(Math.abs(after[index][coordinate] - before[index][coordinate]) < 2,
+            `${label} stays in place at ${viewport.width}px: ${JSON.stringify({ before: before[index], after: after[index] })}`);
+        }
+      }
+      assert.equal(await page.evaluate((root) => document.documentElement === root && scrollY === 0, documentElement), true,
+        'Opening Clipboard preserves the current document and scroll position');
+      assert.equal(await player.evaluate((video, original) => video === original, visiblePlayer), true);
+      assert.equal(await close.evaluate((button) => document.activeElement === button), true);
+      await close.click({ trial: true, timeout: 5_000 });
+      const nopeca = clipboard.getByRole('link', { name: /Nopeca/ });
+      const webDesign = clipboard.getByRole('link', { name: /Web Design/ });
+      await nopeca.click({ trial: true, timeout: 5_000 });
+      await webDesign.click({ trial: true, timeout: 5_000 });
+      await close.click();
+      await guide.getByText('Voice conversation ended.').waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('PASS Clipboard opens in the Hero without moving the heading, Avatar or focused Close on desktop and mobile');
+}
+
 async function checkDockWithOpenClipboard(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
     const mobile = viewport.width < 1024;
@@ -301,10 +362,15 @@ async function main() {
   });
 
   try {
+    if (process.argv.includes('--hero')) {
+      await checkHeroClipboardExpansion(browser);
+      return;
+    }
     if (process.argv.includes('--dock')) {
       await checkDockWithOpenClipboard(browser);
       return;
     }
+    await checkHeroClipboardExpansion(browser);
     await checkDockWithOpenClipboard(browser);
     await checkMobileKeyboard(browser);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
