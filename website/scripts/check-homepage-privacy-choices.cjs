@@ -362,6 +362,9 @@ async function checkPublicAndPrivatePages(browser) {
       localStorage.setItem('necessary-local', 'keep');
       sessionStorage.setItem('necessary-session', 'keep');
       document.cookie = 'necessary-cookie=keep; Path=/; SameSite=Lax';
+      // A stale vendor decision can remain if a tab closes immediately after
+      // saving the site decision, before the vendor consumes it.
+      localStorage.setItem('wetrends_posthog_consent', '0');
       // Next App Router observes the same-document history change. Run the
       // loaded GA tag's native transport before any React route effect runs.
       history.pushState(null, '', url);

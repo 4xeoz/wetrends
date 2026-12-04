@@ -59,18 +59,7 @@ function guardPostHogTransport() {
   };
 }
 
-function startPostHog() {
-  const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-  if (!apiKey) return;
-
-  if (posthog.__loaded) {
-    if (posthog.has_opted_out_capturing()) {
-      posthog.opt_in_capturing({ captureEventName: false });
-      posthog.register({ site: SITE_NAME });
-    }
-    return;
-  }
-
+function initializePostHog(apiKey: string) {
   guardPostHogTransport();
   posthog.init(apiKey, {
     // First-party proxy path (see next.config.ts rewrites) so ad blockers
@@ -143,6 +132,19 @@ function startPostHog() {
   });
 }
 
+function startPostHog() {
+  const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+  if (!apiKey) return;
+  if (!posthog.__loaded) initializePostHog(apiKey);
+
+  // The stored site preference is authoritative if a new document starts
+  // after the choice was saved but before the vendor SDK could apply it.
+  if (posthog.has_opted_out_capturing()) {
+    posthog.opt_in_capturing({ captureEventName: false });
+    posthog.register({ site: SITE_NAME });
+  }
+}
+
 function configureGoogleTag() {
   if (!GA_MEASUREMENT_ID || !googleTagReady || !canCapture() || googleTagConfigured) return;
   googleTagConfigured = true;
@@ -154,10 +156,11 @@ function configureGoogleTag() {
 }
 
 export function setAnalyticsEnabled(enabled: boolean) {
-  if (enabled === analyticsEnabled) return;
-  analyticsEnabled = enabled;
+  const allowed = enabled && !isPrivateClientPath(window.location.pathname);
+  if (allowed === analyticsEnabled) return;
+  analyticsEnabled = allowed;
   consentRevision += 1;
-  if (!enabled) {
+  if (!allowed) {
     lastPostHogPageview = "";
     lastGooglePageview = "";
     pendingGoogleEvents = [];
