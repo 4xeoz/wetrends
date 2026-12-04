@@ -45,6 +45,13 @@ type ClipboardState = {
   dismissal: { turnId: string; sourceIds: Set<string> } | null;
 };
 
+type Caption = {
+  speaker: 'You' | 'Guide';
+  text: string;
+  messageId?: string;
+  utteranceId?: string;
+};
+
 const emptyClipboard: ClipboardState = { result: null, dismissal: null };
 
 function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState['dismissal']) {
@@ -139,6 +146,7 @@ export function useHomepageAvatar() {
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
   const [clipboard, setClipboard] = useState(emptyClipboard);
+  const [caption, setCaption] = useState<Caption | null>(null);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
   const openDeferredClipboard = useCallback(() => {
@@ -159,6 +167,7 @@ export function useHomepageAvatar() {
     releaseAttempt(attempt);
     if (result) {
       setClipboard(emptyClipboard);
+      setCaption(null);
       setCanResumeAudio(false);
       setState(result);
     }
@@ -331,6 +340,16 @@ export function useHomepageAvatar() {
         onAudioBlocked() {
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
         },
+        onCaption({ role, id, utteranceId, content }) {
+          if (!isCurrent() || !content) return;
+          const speaker = role === 'user' ? 'You' : 'Guide';
+          setCaption((previous) => {
+            const sameUtterance = previous?.speaker === speaker && previous.messageId === id &&
+              previous.utteranceId === utteranceId;
+            const text = sameUtterance ? previous.text + content : content;
+            return { speaker, text, messageId: id, utteranceId };
+          });
+        },
         onVisitorActivity(speaking) {
           if (isCurrent()) attempt.idle.visitorSpeech(speaking);
         },
@@ -446,6 +465,7 @@ export function useHomepageAvatar() {
     availability: available ? 'available' : availability,
     state,
     canResumeAudio,
+    caption,
     cards: clipboard.result?.cards ?? [],
     clipboardOpen: clipboard.result !== null && !clipboard.result.deferred && clipboard.dismissal === null,
     clipboardDeferred: clipboard.result?.deferred ?? false,

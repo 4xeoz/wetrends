@@ -1,3 +1,5 @@
+import type { MessageStreamEvent } from '@anam-ai/js-sdk';
+
 import {
   EVENT_ID_PATTERN, NO_RESOURCE_FACTS, PUBLIC_RESOURCES_TOOL, STALE_RESOURCE_RESULT, UUID_PATTERN,
   type AvatarSession, type ResourceToolCall,
@@ -9,6 +11,7 @@ export type AvatarProviderCallbacks = {
   onClosed(): void;
   onAudioBlocked(): void;
   onUserTurn(correlationId: string, source?: 'speech-start' | 'user-message'): void;
+  onCaption(event: MessageStreamEvent): void;
   onVisitorActivity?(speaking: boolean): void;
   onGuideAudio?(stream: MediaStream): void;
   findPublicResources(call: ResourceToolCall): Promise<string>;
@@ -113,10 +116,13 @@ export async function createAvatarProvider(session: AvatarSession, callbacks: Av
   client.addListener(AnamEvent.USER_SPEECH_ENDED, () => {
     if (!stopped) callbacks.onVisitorActivity?.(false);
   });
-  client.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, ({ role, correlationId }) => {
-    if (!stopped && role === MessageRole.USER && correlationId && correlationId !== 'unknown') {
+  client.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (event) => {
+    if (stopped) return;
+    const { role, correlationId } = event;
+    if (role === MessageRole.USER && correlationId && correlationId !== 'unknown') {
       callbacks.onUserTurn(correlationId, 'user-message');
     }
+    if (role === MessageRole.USER || role === MessageRole.PERSONA) callbacks.onCaption(event);
   });
 
   const unsubscribeTool = client.registerToolCallHandler(PUBLIC_RESOURCES_TOOL, {

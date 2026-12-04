@@ -162,6 +162,32 @@
   visibility: hidden;
 }
 
+.guideCaptions {
+  margin: 8px 3px 0;
+  padding: 5px 9px;
+  border: 1px solid #ffffff36;
+  border-radius: 10px;
+  color: white;
+  background: #28121c;
+  font-size: .875rem;
+  line-height: 1.25;
+}
+
+.guideCaptionSpeaker {
+  min-height: 1lh;
+  font-weight: 650;
+}
+
+.guideCaptionText {
+  display: flex;
+  flex-direction: column-reverse;
+  height: 2lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.guideCaptionText > span { flex-shrink: 0; }
+
 /* Reserve the wrapped disclosure and action space while the preview offers only site links. */
 .guideActionsHidden { visibility: hidden; }
 
