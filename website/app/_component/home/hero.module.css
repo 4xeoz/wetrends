@@ -65,8 +65,12 @@
   box-shadow: 0 24px 58px #33091c50;
 }
 
+/* Keep keyframe references in animation-name so Turbopack scopes them. */
 .preview:not([data-avatar-travelled], :focus-within) {
-  animation: reveal-preview 1000ms var(--preview-delay) ease both;
+  animation-name: reveal-preview;
+  animation-duration: 1000ms;
+  animation-delay: var(--preview-delay);
+  animation-fill-mode: both;
 }
 
 .preview[data-avatar-placement='corner'] {
@@ -261,7 +265,10 @@
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     padding-top: 24px;
-    animation: expand-guide 1000ms var(--preview-delay) ease both;
+    animation-name: expand-guide;
+    animation-duration: 1000ms;
+    animation-delay: var(--preview-delay);
+    animation-fill-mode: both;
   }
 
   .guideReveal:has([data-avatar-placement='hero']) { overflow: clip; }
@@ -285,9 +292,16 @@
 
   .copy { text-align: start; }
 
+  .copy h1, .titleLine, .description, .action {
+    animation-duration: var(--copy-duration);
+    animation-delay: var(--intro-hold);
+    animation-timing-function: var(--copy-easing);
+    animation-fill-mode: both;
+  }
+
   .copy h1 {
     font-size: clamp(2.25rem, min(4.35vw, calc(var(--copy-width) / 10)), 4.65rem);
-    animation: resize-heading var(--copy-duration) var(--intro-hold) var(--copy-easing) both;
+    animation-name: resize-heading;
   }
 
   .titleLine {
@@ -297,7 +311,7 @@
 
   .titleLine, .description, .action {
     margin-inline: 0;
-    animation: move-copy var(--copy-duration) var(--intro-hold) var(--copy-easing) both;
+    animation-name: move-copy;
   }
 
   .description {
