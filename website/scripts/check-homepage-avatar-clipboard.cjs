@@ -55,10 +55,18 @@ async function checkHeroClipboardExpansion(browser) {
       });
       await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'hero' && scrollY === 0);
       await close.evaluate((button) => button.focus({ preventScroll: true }));
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const documentElement = await page.locator('html').elementHandle();
       const visiblePlayer = await player.elementHandle();
-      const bounds = () => Promise.all([heading.boundingBox(), player.boundingBox(), close.boundingBox()]);
+      const closeButton = await close.elementHandle();
+      // On a short screen the start click can briefly scroll the player into the corner.
+      // Compare against the fully laid-out Hero control after that return.
+      await page.waitForFunction(({ video, button }) => {
+        const avatar = video.getBoundingClientRect();
+        const control = button.getBoundingClientRect();
+        return control.width === control.height && Math.abs(avatar.bottom - control.bottom - 10) < 1;
+      }, { video: visiblePlayer, button: closeButton });
+      const elements = [await heading.elementHandle(), visiblePlayer, closeButton];
+      const bounds = () => page.evaluate((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()), elements);
       const before = await bounds();
       const beforeServices = await page.locator('#subhero').boundingBox();
 
