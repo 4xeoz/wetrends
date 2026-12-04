@@ -36,6 +36,10 @@ The initial approved source is the published Web Design service description in `
 
 Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed document, provider retention and terminal session status are operator acceptance checks. The server-only gate checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona, Knowledge Group, document and source revision. It reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled.
 
+The connection timer starts after the browser grants microphone access. It defaults to 15 seconds. Set `HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS` to an integer in milliseconds from 1 to 120,000 to override it. To exercise cancellation and timeout with the substitute, start the loopback server with `HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS=1200` and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-startup.cjs`. To check discovery without a browser session ID, run the script with `delayedList` or `fuzzyList` against a substitute server started with the matching `HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE` value `delayed-list` or `fuzzy-list`.
+
+The browser releases local media immediately. The close response reports `terminal` only after the exact provider session returns both an end time and an exit status. Other results identify a session that requires an operator stop, an unconfirmed end or identity, an unavailable provider, or an attempt for which no session was observed. The live app reads by default. Set `HOMEPAGE_AVATAR_ANAM_ALLOW_STOP=true` only for a controlled run with an explicitly authorised Sessions Write key. The reconciliation window and attempt records are bounded to the running local process.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

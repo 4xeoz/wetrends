@@ -3,12 +3,27 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import type { AvatarAttempt } from './server-attempts';
 
+type SessionFixture = { stopTime?: string; readsAfterStop: number };
+const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
+const listReads = new WeakMap<AvatarAttempt, number>();
+
 export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (request.headers.get('authorization') !== 'Bearer substitute-only-authorization') {
     return Response.json({}, { status: 401 });
   }
 
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
+  const listFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE;
+  const providerId = listFixture === 'delayed-list' || listFixture === 'fuzzy-list'
+    ? (attempt.id.startsWith('a') ? 'b' : 'a') + attempt.id.slice(1)
+    : attempt.id;
+  const identity = {
+    id: providerId,
+    clientLabel: attempt.label,
+    personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
+    apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
+    organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
+  };
   if (pathname === '/v1/auth/session-token' && request.method === 'POST') {
     const body = await request.json();
     const expected = {
@@ -22,16 +37,39 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({ sessionToken: `substitute-only.${attempt.id}` });
   }
 
-  if (pathname === `/v1/sessions/${attempt.id}` && request.method === 'GET') {
+  if (pathname === '/v1/sessions' && request.method === 'GET') {
+    if (searchParams.get('search') !== attempt.label || searchParams.get('apiKeyId') !== attempt.apiKeyId ||
+      searchParams.get('personaId') !== attempt.personaId ||
+      searchParams.get('from') !== new Date(attempt.createdAt).toISOString()) {
+      return Response.json({}, { status: 400 });
+    }
+    const reads = (listReads.get(attempt) ?? 0) + 1;
+    listReads.set(attempt, reads);
+    const data = [];
+    if (listFixture === 'delayed-list' && reads > 1) data.push(identity);
+    if (listFixture === 'fuzzy-list') data.push({ ...identity, clientLabel: `other-${attempt.label}` });
+    return Response.json({ data, meta: { total: data.length, next: null } });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}` && request.method === 'GET') {
+    let session = observedSessions.get(attempt);
+    if (!session) {
+      session = { readsAfterStop: 0 };
+      observedSessions.set(attempt, session);
+    }
+    if (session.stopTime) session.readsAfterStop += 1;
     return Response.json({
-      id: attempt.id,
-      clientLabel: `wetrends-homepage-${attempt.id}`,
-      personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
-      apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
-      organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
-      endTime: null,
-      exitStatus: null,
+      ...identity,
+      endTime: session.readsAfterStop ? session.stopTime : null,
+      exitStatus: session.readsAfterStop > 1 ? 'CLOSED_BY_ENGINE' : null,
     });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}/stop` && request.method === 'POST') {
+    const session = observedSessions.get(attempt);
+    if (!session) return Response.json({}, { status: 409 });
+    session.stopTime ??= new Date().toISOString();
+    return Response.json({});
   }
 
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {

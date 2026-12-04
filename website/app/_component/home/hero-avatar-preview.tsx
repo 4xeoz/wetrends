@@ -15,12 +15,15 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   capacity: 'The voice guide is busy. You can still browse the site or contact us.',
   timeout: 'The voice guide took too long to connect. Try again or use the links below.',
   unavailable: 'Voice conversations are currently unavailable.',
+  cancelled: 'Voice guide startup cancelled.',
   ended: 'Voice conversation ended.',
 };
 
 export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar();
-  const active = guide.state === 'permission' || guide.state === 'connecting' || guide.state === 'ready';
+  const starting = guide.state === 'permission' || guide.state === 'connecting';
+  const active = starting || guide.state === 'ready';
+  const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Start voice guide';
 
   return (
     <section className={styles.preview} aria-labelledby="homepage-ai-guide-title">
@@ -57,7 +60,7 @@ export default function HeroAvatarPreview() {
           )}
           <div className={styles.guideControls}>
             <button type="button" onClick={active ? guide.close : guide.start}>
-              {active ? 'Close voice guide' : 'Start voice guide'}
+              {actionLabel}
             </button>
             {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
           </div>

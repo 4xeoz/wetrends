@@ -19,7 +19,6 @@ export type AvatarAttempt = {
   sourceRevision: string;
   closing: boolean;
   resourceSearches: number;
-  sessionHint?: string;
   verifiedSessionId?: string;
 };
 
@@ -74,7 +73,6 @@ export function getAvatarAttempt(id: string, config: AvatarConfig) {
   return attempt;
 }
 
-export function closeAvatarAttempt(attempt: AvatarAttempt, sessionHint?: string) {
+export function closeAvatarAttempt(attempt: AvatarAttempt) {
   attempt.closing = true;
-  if (sessionHint && !attempt.sessionHint) attempt.sessionHint = sessionHint;
 }

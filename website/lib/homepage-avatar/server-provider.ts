@@ -9,26 +9,29 @@ import { respondAsAnam } from './server-substitute';
 
 const ANAM_ORIGIN = 'https://api.anam.ai';
 const tokenResponse = z.object({ sessionToken: z.string().min(1).max(8192) });
-const sessionResponse = z.object({
-  id: z.string(),
-  clientLabel: z.string(),
-  personaId: z.string(),
-  apiKeyId: z.string(),
-  organizationId: z.string(),
+export const avatarSessionIdentity = z.object({
+  id: z.string().regex(UUID_PATTERN),
+  clientLabel: z.string().nullable(),
+  personaId: z.string().nullable(),
+  apiKeyId: z.string().nullable(),
+  organizationId: z.string().nullable(),
+});
+const sessionResponse = avatarSessionIdentity.extend({
   endTime: z.string().nullable(),
   exitStatus: z.string().nullable(),
 });
 const searchResponse = z.array(z.object({ documentId: z.string(), content: z.string() })).max(20);
 
-async function requestAnam(
+export async function requestAnam(
   config: AvatarConfig,
   attempt: AvatarAttempt,
   path: string,
   signal: AbortSignal,
   body?: object,
+  method: 'GET' | 'POST' = body ? 'POST' : 'GET',
 ) {
   const request = new Request(new URL(path, ANAM_ORIGIN), {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -40,6 +43,11 @@ async function requestAnam(
   });
 
   return config.mode === 'substitute' ? respondAsAnam(request, attempt) : fetch(request);
+}
+
+export function matchesAvatarAttempt(session: z.infer<typeof avatarSessionIdentity>, attempt: AvatarAttempt) {
+  return session.clientLabel === attempt.label && session.personaId === attempt.personaId &&
+    session.apiKeyId === attempt.apiKeyId && session.organizationId === attempt.organizationId;
 }
 
 export async function mintAvatarToken(config: AvatarConfig, attempt: AvatarAttempt, signal: AbortSignal) {
@@ -71,12 +79,7 @@ export async function verifyAvatarSession(
   if (!parsed.success) return null;
   const session = parsed.data;
 
-  if (session.id !== sessionId || session.clientLabel !== attempt.label ||
-    session.personaId !== attempt.personaId || session.apiKeyId !== attempt.apiKeyId ||
-    session.organizationId !== attempt.organizationId) {
-    return null;
-  }
-  return session;
+  return session.id === sessionId && matchesAvatarAttempt(session, attempt) ? session : null;
 }
 
 export async function findInitialResource(
