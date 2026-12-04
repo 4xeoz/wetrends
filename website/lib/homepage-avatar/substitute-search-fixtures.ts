@@ -1,3 +1,4 @@
+import { eventAndPhotoshootSearchFixtures } from './event-and-photoshoot-search-fixtures';
 import { asksOnlyForUnpublishedCommitment } from './question-scope';
 
 type SubstituteSearchFixture = {
@@ -7,6 +8,7 @@ type SubstituteSearchFixture = {
 };
 
 const searchFixtures: readonly SubstituteSearchFixture[] = [
+  ...eventAndPhotoshootSearchFixtures,
   { query: /\b(savana lounge|restaurant brand)\b/i, sourceId: 'case:savana-lounge', passage: /published WeTrends case study/ },
   { query: /\bvoxbridge\b/i, sourceId: 'case:voxbridge', passage: /published WeTrends case study/ },
   { query: /\bhayat clinic\b/i, sourceId: 'case:hayat-clinic', passage: /published WeTrends case study/ },

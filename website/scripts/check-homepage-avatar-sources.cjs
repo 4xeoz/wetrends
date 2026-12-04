@@ -21,10 +21,12 @@ const expectedSources = [
   ['case:ordonnox', '/case-studies/ordonnox/', /AI-assisted healthcare administration platform/],
   ['case:savana-lounge', '/case-studies/savana-lounge/', /independent restaurant and cocktail lounge in Guildford/],
   ['case:voxbridge', '/case-studies/voxbridge/', /enrolment, scheduling, student progress and payment workflows/],
+  ['public:events', '/events/corporate/', /photography and video for conferences.*schedule, rooms and priority moments/s],
+  ['public:photoshoots', '/photoshoots/', /individual and group photography.*confirm the location, access and travel requirements in the quote/s],
 ];
 
 assert.deepEqual(
-  inventory.filter(({ sourceId }) => /^(?:service|case):/.test(sourceId)).map(({ sourceId }) => sourceId).sort(),
+  inventory.map(({ sourceId }) => sourceId).sort(),
   expectedSources.map(([sourceId]) => sourceId).sort(),
 );
 assert.equal(new Set(inventory.map(({ sourceId }) => sourceId)).size, inventory.length);
@@ -43,4 +45,4 @@ for (const [sourceId, pathname, approvedDetail] of expectedSources) {
 }
 assert.notEqual(run('--source', 'case:unpublished-education').status, 0);
 assert.notEqual(run('--source', 'faq:pricing').status, 0);
-console.log('PASS deterministic homepage Avatar export, six published services, five published cases and public-field boundaries');
+console.log('PASS deterministic homepage Avatar export for six services, five cases, Corporate Events and Photoshoots');
