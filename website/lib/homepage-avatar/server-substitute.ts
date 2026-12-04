@@ -1,23 +1,29 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { nopecaSource } from './case-sources';
-import { initialResource } from './initial-resource';
+import { approvedSources } from './approved-sources';
 import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
+import { getSubstituteSearchFixtures } from './substitute-search-fixtures';
 
-const WEB_DESIGN_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000005';
-const NOPECA_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000006';
+const SUBSTITUTE_ID_PREFIX = 'aaaaaaaa-0000-4000-8000-';
+
+function substituteDocumentId(sourceId: string) {
+  const suffix = createHash('sha256').update(sourceId).digest('hex').slice(0, 12);
+  return `${SUBSTITUTE_ID_PREFIX}${suffix}`;
+}
+
+export function isSubstituteId(id: string) {
+  return id.toLowerCase().startsWith(SUBSTITUTE_ID_PREFIX);
+}
 
 export function substituteSourceBindings(): ActiveSourceBinding[] {
-  return [
-    { sourceId: initialResource.id, documentId: WEB_DESIGN_DOCUMENT_ID, sourceRevision: initialResource.revision },
-    ...(nopecaSource ? [{
-      sourceId: nopecaSource.id,
-      documentId: NOPECA_DOCUMENT_ID,
-      sourceRevision: nopecaSource.revision,
-    }] : []),
-  ];
+  return approvedSources.map(({ id, revision }) => ({
+    sourceId: id,
+    documentId: substituteDocumentId(id),
+    sourceRevision: revision,
+  }));
 }
 
 export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
@@ -54,28 +60,12 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
     const { query, limit } = await request.json();
     if (typeof query !== 'string' || limit !== 3) return Response.json({}, { status: 400 });
-    if (/\b(education|educational|nopeca|schools?|universit(?:y|ies)|admissions?)\b/i.test(query)) {
-      // Semantic search can rank a broad education case for a narrower unsupported query.
-      return Response.json([{
-        documentId: NOPECA_DOCUMENT_ID,
-        filename: 'case-nopeca.md',
-        content: [
-          'Nopeca is a published WeTrends case study in Education. The service was Web Design.',
-          "WeTrends redesigned and built Nopeca's digital presence around a clear objective: help parents understand the offer, find relevant information and take the next step with confidence.",
-        ].join('\n'),
-        score: 0.91,
-        chunkIndex: 0,
-        metadata: {},
-      }]);
-    }
-    return Response.json([{
-      documentId: WEB_DESIGN_DOCUMENT_ID,
-      filename: 'service-web-design.md',
-      content: 'Conversion-focused web design and development for London, Surrey and UK businesses, including custom websites, e-commerce and Next.js applications.',
-      score: 0.87,
-      chunkIndex: 0,
-      metadata: {},
-    }]);
+    const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }) => {
+      const source = approvedSources.find(({ id }) => id === sourceId);
+      const content = source?.factPassages.filter((fact) => passage.test(fact)).join('\n\n');
+      return content ? [{ documentId: substituteDocumentId(sourceId), content }] : [];
+    });
+    return Response.json(results);
   }
 
   return Response.json({}, { status: 404 });

@@ -139,6 +139,45 @@ async function main() {
     assert.match(officialPage, /Nopeca Case Study/);
     assert.match(officialPage, /rel="canonical" href="https:\/\/wetrends\.co\.uk\/case-studies\/nopeca\/"/);
 
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'cms-and-seo-turn',
+      query: 'Would you set up a CMS and optimise my new site for search?',
+      candidateResourceIds: ['service:web-design'],
+    }));
+    const websiteAnswer = await page.evaluate(() => window.avatarJourney.answers.at(-1));
+    assert.match(websiteAnswer, /SEO Optimization.*CMS Integration/s);
+    assert.equal(await clipboard.getByRole('link', { name: /Web Design/ }).getAttribute('href'), '/services/web-design/');
+    assert.equal(await caseLink.count(), 0);
+    const servicePage = await page.request.get(`${origin}/services/web-design/`);
+    assert.equal(servicePage.status(), 200);
+    assert.match(await servicePage.text(), /SEO Optimization.*CMS Integration/s);
+
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'website-launch-followup-turn',
+      // The Persona expands "And what happens at launch?" with the active topic.
+      query: 'What happens at launch for the website we discussed?',
+      candidateResourceIds: [],
+    }));
+    assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /testing, optimization, and deployment to your domain/);
+    assert.equal(await clipboard.getByRole('link').count(), 0);
+
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'unpublished-quote-turn',
+      query: 'How much would that website cost?',
+      candidateResourceIds: ['service:web-design'],
+    }));
+    assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information.*enquiry route/);
+    assert.equal(await clipboard.getByRole('link').count(), 0);
+    assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
+
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'unrelated-request-turn',
+      query: 'Can you install a kitchen?',
+      candidateResourceIds: ['service:web-design'],
+    }));
+    assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information/);
+    assert.equal(await clipboard.getByRole('link').count(), 0);
+
     const closeNotice = page.waitForResponse((response) => {
       return response.url() === `${origin}/api/homepage-avatar/session/` && response.request().method() === 'DELETE';
     });
@@ -149,7 +188,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.avatarJourney.track.readyState), 'ended');
     assert.equal((await closeNotice).status(), 202);
     assert.equal(providerRequests, 0);
-    console.log('PASS homepage opt-in, grounded English tool context, Nopeca Clipboard link and local microphone release');
+    console.log('PASS homepage opt-in, Nopeca Clipboard, CMS/SEO details, launch follow-up, quote fallback and local microphone release');
   } finally {
     await browser.close();
   }
