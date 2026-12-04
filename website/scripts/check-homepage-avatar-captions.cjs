@@ -82,6 +82,8 @@ async function stableCaptions(browser) {
     const { page, guide, captions, close } = await openGuide(browser, viewport);
     try {
       await captions.waitFor({ timeout: 3_000 });
+      await page.evaluate(() => document.fonts.ready);
+      await settleScroll(page);
       const bounds = await Promise.all([captions.boundingBox(), close.boundingBox(), guide.boundingBox()]);
       const assertStable = async () => {
         await settleScroll(page);
