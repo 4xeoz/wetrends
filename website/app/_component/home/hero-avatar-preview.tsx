@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
+import AvatarClipboard from './avatar-clipboard';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
 import styles from './hero.module.css';
 
@@ -17,6 +18,8 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   unavailable: 'Voice conversations are currently unavailable.',
   cancelled: 'Voice guide startup cancelled.',
   ended: 'Voice conversation ended.',
+  disconnected: 'The voice guide disconnected. Start again or use the links below.',
+  idle: 'The voice conversation ended after a period of silence. Start again or use the links below.',
 };
 
 export default function HeroAvatarPreview() {
@@ -66,6 +69,7 @@ export default function HeroAvatarPreview() {
           </div>
         </>
       )}
+      <AvatarClipboard cards={guide.cards} />
       <ul className={styles.guideLinks}>
         <li><Link href="/services/">Services</Link></li>
         <li><Link href="/case-studies/">Case studies</Link></li>

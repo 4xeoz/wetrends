@@ -1,8 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN } from './contract';
-import { initialResource, isInitialResourceQuery } from './initial-resource';
+import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution } from './contract';
 import type { AvatarAttempt } from './server-attempts';
 import type { AvatarConfig } from './server-config';
 import { respondAsAnam } from './server-substitute';
@@ -20,7 +19,15 @@ const sessionResponse = avatarSessionIdentity.extend({
   endTime: z.string().nullable(),
   exitStatus: z.string().nullable(),
 });
-const searchResponse = z.array(z.object({ documentId: z.string(), content: z.string() })).max(20);
+const searchResponse = z.array(z.object({
+  documentId: z.string().regex(UUID_PATTERN),
+  content: z.string(),
+})).max(20);
+const MIN_SUBSTANTIVE_PASSAGE_LENGTH = 24;
+
+function normalizePassage(text: string) {
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 export async function requestAnam(
   config: AvatarConfig,
@@ -82,32 +89,46 @@ export async function verifyAvatarSession(
   return session.id === sessionId && matchesAvatarAttempt(session, attempt) ? session : null;
 }
 
-export async function findInitialResource(
+export async function findPublicResource(
   config: AvatarConfig,
   attempt: AvatarAttempt,
   sessionId: string,
   query: string,
   candidateResourceIds: string[],
   signal: AbortSignal,
-) {
-  if (!candidateResourceIds.includes(initialResource.id)) return null;
-  if (attempt.closing || attempt.resourceSearches >= 12) return null;
+): Promise<ResourceResolution | null> {
+  if (attempt.closing || attempt.resourceSearches >= 12 ||
+    (attempt.verifiedSessionId && attempt.verifiedSessionId !== sessionId)) return null;
   attempt.resourceSearches += 1;
 
   const session = await verifyAvatarSession(config, attempt, sessionId, signal);
-  if (!session || session.endTime || session.exitStatus || attempt.closing) return null;
+  if (!session || session.endTime || session.exitStatus || attempt.closing ||
+    (attempt.verifiedSessionId && attempt.verifiedSessionId !== session.id)) return null;
   attempt.verifiedSessionId = session.id;
 
   const response = await requestAnam(config, attempt, `/v1/knowledge/groups/${attempt.knowledgeGroupId}/search`, signal, {
     query,
     limit: 3,
   });
-  if (!response.ok || attempt.closing || Date.now() >= attempt.expiresAt) return null;
+  if (!response.ok) return null;
   const parsed = searchResponse.safeParse(await response.json());
-  const hasApprovedPassage = parsed.success && parsed.data.some((result) =>
-    result.documentId === attempt.documentId && result.content.includes(initialResource.facts),
-  );
-  return hasApprovedPassage && isInitialResourceQuery(query) && !attempt.closing && !signal.aborted
-    ? initialResource.facts
-    : null;
+  if (!parsed.success || attempt.closing || signal.aborted || Date.now() >= attempt.expiresAt) return null;
+
+  for (const result of parsed.data) {
+    const source = config.corpus.sourcesByDocument.get(result.documentId.toLowerCase());
+    if (!source) continue;
+    const retrieved = normalizePassage(result.content);
+    const matchingPassages = source.factPassages.filter((passage) => {
+      const approved = normalizePassage(passage);
+      return approved.length >= MIN_SUBSTANTIVE_PASSAGE_LENGTH && retrieved.includes(approved);
+    });
+    const facts = matchingPassages.join('\n\n');
+    if (!facts || !source.matchesQuery(query, facts)) continue;
+    return {
+      facts,
+      cards: source.card && candidateResourceIds.includes(source.id) ? [source.card] : [],
+      evidence: { sourceId: source.id, sourceRevision: source.revision },
+    };
+  }
+  return null;
 }

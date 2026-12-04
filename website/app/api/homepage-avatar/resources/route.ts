@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { EVENT_ID_PATTERN, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
 import { getAvatarAttempt } from '@/lib/homepage-avatar/server-attempts';
 import { acceptsAvatarRequest, avatarResponse, getAvatarConfig } from '@/lib/homepage-avatar/server-config';
-import { findInitialResource } from '@/lib/homepage-avatar/server-provider';
+import { findPublicResource } from '@/lib/homepage-avatar/server-provider';
 
 export const runtime = 'nodejs';
 
@@ -20,15 +20,18 @@ export async function POST(request: Request) {
   if (!config || !acceptsAvatarRequest(request, config)) return avatarResponse({ error: 'unavailable' }, 403);
   const body = resourceRequest.safeParse(await request.json().catch(() => null));
   if (!body.success) return avatarResponse({ error: 'invalid-request' }, 400);
-  const { attemptId, sessionId, query, candidateResourceIds } = body.data;
+  const { attemptId, sessionId, toolCallId, correlationId, query, candidateResourceIds } = body.data;
   const attempt = getAvatarAttempt(attemptId, config);
   if (!attempt || attempt.closing) return avatarResponse({ error: 'unavailable' }, 404);
 
   try {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
-    const facts = await findInitialResource(config, attempt, sessionId, query, candidateResourceIds, signal);
-    return avatarResponse({ facts });
+    const result = await findPublicResource(config, attempt, sessionId, query, candidateResourceIds, signal);
+    const currentConfig = getAvatarConfig();
+    if (!result || signal.aborted || !currentConfig || getAvatarAttempt(attemptId, currentConfig) !== attempt ||
+      attempt.closing) return avatarResponse({ facts: null, cards: [] });
+    return avatarResponse({ ...result, sessionId, toolCallId, correlationId });
   } catch {
-    return avatarResponse({ facts: null });
+    return avatarResponse({ facts: null, cards: [] });
   }
 }

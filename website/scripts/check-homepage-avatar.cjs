@@ -59,15 +59,18 @@ async function main() {
           }
           callbacks.onSessionId(sessionId);
           callbacks.onReady(sessionId);
-          window.avatarJourney.ask = async () => {
-            const correlationId = 'first-english-turn';
+          window.avatarJourney.ask = async ({
+            correlationId = 'first-english-turn',
+            query = 'What web design services does WeTrends offer?',
+            candidateResourceIds = ['service:web-design'],
+          } = {}) => {
             callbacks.onUserTurn(correlationId);
             const answer = await callbacks.findPublicResources({
               sessionId,
-              toolCallId: 'first-tool-call',
+              toolCallId: `tool-${correlationId}`,
               correlationId,
-              query: 'What web design services does WeTrends offer?',
-              candidateResourceIds: ['service:web-design'],
+              query,
+              candidateResourceIds,
             });
             window.avatarJourney.answers.push(answer);
           };
@@ -104,16 +107,49 @@ async function main() {
     const [answer] = await page.evaluate(() => window.avatarJourney.answers);
     assert.match(answer, /custom websites, e-commerce and Next\.js applications/);
 
+    const educationLookup = page.waitForResponse((response) => {
+      return response.url() === `${origin}/api/homepage-avatar/resources/` &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON().correlationId === 'education-portfolio-turn';
+    });
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'education-portfolio-turn',
+      query: 'Do you have an example of a website for an education organisation?',
+      candidateResourceIds: ['case:nopeca'],
+    }));
+    const educationAnswer = await page.evaluate(() => window.avatarJourney.answers[1]);
+    assert.match(educationAnswer, /Nopeca.*help parents understand the offer, find relevant information/s);
+    assert.doesNotMatch(educationAnswer, /Published deliverables/);
+    const educationResult = await (await educationLookup).json();
+    assert.equal(educationResult.facts, educationAnswer);
+    assert.equal(educationResult.correlationId, 'education-portfolio-turn');
+    assert.equal(educationResult.sessionId, session.attemptId);
+    assert.equal(educationResult.evidence.sourceId, 'case:nopeca');
+    assert.match(educationResult.evidence.sourceRevision, /^[a-f0-9]{64}$/);
+    assert.deepEqual(educationResult.cards.map((card) => card.sourceId), ['case:nopeca']);
+    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const caseLink = clipboard.getByRole('link', { name: /Nopeca/ });
+    assert.equal(await caseLink.getAttribute('href', { timeout: 5_000 }), '/case-studies/nopeca/');
+    await clipboard.getByText('help parents understand the offer', { exact: false }).waitFor();
+    assert.equal(await clipboard.locator('img').count(), 1);
+    assert.match(await clipboard.locator('img').getAttribute('src'), /nopeca-mockup\.png/);
+    const casePage = await page.request.get(`${origin}/case-studies/nopeca/`);
+    assert.equal(casePage.status(), 200);
+    const officialPage = await casePage.text();
+    assert.match(officialPage, /Nopeca Case Study/);
+    assert.match(officialPage, /rel="canonical" href="https:\/\/wetrends\.co\.uk\/case-studies\/nopeca\/"/);
+
     const closeNotice = page.waitForResponse((response) => {
       return response.url() === `${origin}/api/homepage-avatar/session/` && response.request().method() === 'DELETE';
     });
     await guide.getByRole('button', { name: 'Close voice guide' }).click();
     await guide.getByRole('status').getByText('Voice conversation ended.').waitFor();
+    assert.equal(await caseLink.count(), 0);
     await page.waitForFunction(() => window.avatarJourney.mediaStops === 1);
     assert.equal(await page.evaluate(() => window.avatarJourney.track.readyState), 'ended');
     assert.equal((await closeNotice).status(), 202);
     assert.equal(providerRequests, 0);
-    console.log('PASS homepage opt-in, scoped token, grounded English tool context and local microphone release');
+    console.log('PASS homepage opt-in, grounded English tool context, Nopeca Clipboard link and local microphone release');
   } finally {
     await browser.close();
   }

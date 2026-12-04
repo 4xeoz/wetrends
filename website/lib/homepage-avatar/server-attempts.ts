@@ -15,8 +15,7 @@ export type AvatarAttempt = {
   organizationId: string;
   personaId: string;
   knowledgeGroupId: string;
-  documentId: string;
-  sourceRevision: string;
+  corpusRevision: string;
   closing: boolean;
   resourceSearches: number;
   verifiedSessionId?: string;
@@ -52,8 +51,7 @@ export function reserveAvatarAttempt(config: AvatarConfig) {
     organizationId: config.organizationId,
     personaId: config.personaId,
     knowledgeGroupId: config.knowledgeGroupId,
-    documentId: config.documentId,
-    sourceRevision: config.sourceRevision,
+    corpusRevision: config.corpus.revision,
     closing: false,
     resourceSearches: 0,
   };
@@ -66,8 +64,7 @@ export function getAvatarAttempt(id: string, config: AvatarConfig) {
   const attempt = attempts.get(id);
   if (!attempt || attempt.mode !== config.mode || attempt.apiKeyId !== config.apiKeyId ||
     attempt.organizationId !== config.organizationId || attempt.personaId !== config.personaId ||
-    attempt.knowledgeGroupId !== config.knowledgeGroupId || attempt.documentId !== config.documentId ||
-    attempt.sourceRevision !== config.sourceRevision) {
+    attempt.knowledgeGroupId !== config.knowledgeGroupId || attempt.corpusRevision !== config.corpus.revision) {
     return null;
   }
   return attempt;
