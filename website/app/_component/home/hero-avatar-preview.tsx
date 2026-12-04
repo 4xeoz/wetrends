@@ -20,6 +20,7 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   ended: 'Voice conversation ended.',
   disconnected: 'The voice guide disconnected. Start again or use the links below.',
   idle: 'The voice conversation ended after a period of silence. Start again or use the links below.',
+  'corpus-changed': 'The guide’s information changed. Start again or contact us.',
 };
 
 export default function HeroAvatarPreview() {
@@ -51,7 +52,7 @@ export default function HeroAvatarPreview() {
         />
       </div>
       <p className={styles.previewStatus} role="status">
-        <span>{voiceStatus[guide.available ? guide.state : 'unavailable']}</span>
+        <span>{voiceStatus[guide.available || guide.state === 'corpus-changed' ? guide.state : 'unavailable']}</span>
       </p>
       {guide.available && (
         <>
@@ -69,7 +70,7 @@ export default function HeroAvatarPreview() {
           </div>
         </>
       )}
-      <AvatarClipboard cards={guide.cards} />
+      <AvatarClipboard cards={guide.cards} canOpenCard={guide.canOpenCard} />
       <ul className={styles.guideLinks}>
         <li><Link href="/services/">Services</Link></li>
         <li><Link href="/case-studies/">Case studies</Link></li>

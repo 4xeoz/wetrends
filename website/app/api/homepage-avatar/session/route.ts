@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { avatarConnectionTimeoutMs, SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN } from '@/lib/homepage-avatar/contract';
-import { closeAvatarAttempt, getAvatarAttempt, reserveAvatarAttempt } from '@/lib/homepage-avatar/server-attempts';
-import { acceptsAvatarRequest, avatarResponse, getAvatarConfig } from '@/lib/homepage-avatar/server-config';
+import { closeAvatarAttempt, currentAvatarConfig, getAvatarAttempt, reserveAvatarAttempt } from '@/lib/homepage-avatar/server-attempts';
+import { acceptsAvatarRequest, avatarResponse, getAvatarConfig, getAvatarProviderConfig } from '@/lib/homepage-avatar/server-config';
 import { mintAvatarToken } from '@/lib/homepage-avatar/server-provider';
 import { reconcileAvatarClose } from '@/lib/homepage-avatar/server-close';
 
@@ -14,24 +14,32 @@ const endRequest = z.object({
 }).strict();
 
 export function GET(request: Request) {
-  const config = getAvatarConfig();
-  if (!config || !acceptsAvatarRequest(request, config)) return avatarResponse({ available: false });
+  const provider = getAvatarProviderConfig();
+  if (!provider || !acceptsAvatarRequest(request, provider)) return avatarResponse({ available: false });
+  const config = getAvatarConfig(provider);
+  const attemptId = new URL(request.url).searchParams.get('attemptId');
+  const attempt = attemptId && UUID_PATTERN.test(attemptId) ? getAvatarAttempt(attemptId, provider) : null;
+  const current = attempt && currentAvatarConfig(attempt, provider, config);
   return avatarResponse({
-    available: true,
-    connectionTimeoutMs: avatarConnectionTimeoutMs(process.env.HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS),
+    available: Boolean(config),
+    ...(config && { connectionTimeoutMs: avatarConnectionTimeoutMs(process.env.HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS) }),
+    ...(attemptId && { attemptStatus: current ? 'current' : attempt?.corpusChanged ? 'changed' : 'unavailable' }),
   });
 }
 
 export async function POST(request: Request) {
-  const config = getAvatarConfig();
+  const provider = getAvatarProviderConfig();
+  if (!provider) return avatarResponse({ error: 'unavailable' }, 503);
+  if (!acceptsAvatarRequest(request, provider)) return avatarResponse({ error: 'unavailable' }, 403);
+  const config = getAvatarConfig(provider);
   if (!config) return avatarResponse({ error: 'unavailable' }, 503);
-  if (!acceptsAvatarRequest(request, config)) return avatarResponse({ error: 'unavailable' }, 403);
   const attempt = reserveAvatarAttempt(config);
   if (!attempt) return avatarResponse({ error: 'capacity' }, 429);
 
   try {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
     const token = await mintAvatarToken(config, attempt, signal);
+    if (!currentAvatarConfig(attempt, provider)) return avatarResponse({ error: 'corpus-changed' }, 409);
     if (token.ok && !signal.aborted) {
       return avatarResponse({
         attemptId: attempt.id,
@@ -53,14 +61,14 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const config = getAvatarConfig();
-  if (!config || !acceptsAvatarRequest(request, config)) return avatarResponse({ error: 'unavailable' }, 403);
+  const provider = getAvatarProviderConfig();
+  if (!provider || !acceptsAvatarRequest(request, provider)) return avatarResponse({ error: 'unavailable' }, 403);
   const body = endRequest.safeParse(await request.json().catch(() => null));
   if (!body.success) return avatarResponse({ error: 'invalid-request' }, 400);
-  const attempt = getAvatarAttempt(body.data.attemptId, config);
+  const attempt = getAvatarAttempt(body.data.attemptId, provider);
   if (!attempt) return avatarResponse({ error: 'unavailable' }, 404);
 
   closeAvatarAttempt(attempt);
-  const result = await reconcileAvatarClose(config, attempt, body.data.sessionId);
+  const result = await reconcileAvatarClose(provider, attempt, body.data.sessionId);
   return avatarResponse(result, 202);
 }

@@ -3,7 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution } from './contract';
 import type { AvatarAttempt } from './server-attempts';
-import type { AvatarConfig } from './server-config';
+import type { AvatarConfig, AvatarProviderConfig } from './server-config';
 import { respondAsAnam } from './server-substitute';
 import type { PublicSource } from './source-projection';
 
@@ -34,7 +34,7 @@ function normalizePassage(text: string) {
 }
 
 export async function requestAnam(
-  config: AvatarConfig,
+  config: AvatarProviderConfig,
   attempt: AvatarAttempt,
   path: string,
   signal: AbortSignal,
@@ -61,7 +61,7 @@ export function matchesAvatarAttempt(session: z.infer<typeof avatarSessionIdenti
     session.apiKeyId === attempt.apiKeyId && session.organizationId === attempt.organizationId;
 }
 
-export async function mintAvatarToken(config: AvatarConfig, attempt: AvatarAttempt, signal: AbortSignal) {
+export async function mintAvatarToken(config: AvatarProviderConfig, attempt: AvatarAttempt, signal: AbortSignal) {
   const response = await requestAnam(config, attempt, '/v1/auth/session-token', signal, {
     personaConfig: { personaId: attempt.personaId },
     clientLabel: attempt.label,
@@ -78,7 +78,7 @@ export async function mintAvatarToken(config: AvatarConfig, attempt: AvatarAttem
 }
 
 export async function verifyAvatarSession(
-  config: AvatarConfig,
+  config: AvatarProviderConfig,
   attempt: AvatarAttempt,
   sessionId: string,
   signal: AbortSignal,
@@ -100,13 +100,14 @@ export async function findPublicResource(
   query: string,
   candidateResourceIds: string[],
   signal: AbortSignal,
+  isCurrent: () => boolean,
 ): Promise<ResourceResolution | null> {
-  if (attempt.closing || attempt.resourceSearches >= 12 ||
+  if (!isCurrent() || attempt.resourceSearches >= 12 ||
     (attempt.verifiedSessionId && attempt.verifiedSessionId !== sessionId)) return null;
   attempt.resourceSearches += 1;
 
   const session = await verifyAvatarSession(config, attempt, sessionId, signal);
-  if (!session || session.endTime !== null || session.exitStatus !== null || attempt.closing ||
+  if (!isCurrent() || !session || session.endTime !== null || session.exitStatus !== null ||
     (attempt.verifiedSessionId && attempt.verifiedSessionId !== session.id)) return null;
   attempt.verifiedSessionId = session.id;
 
@@ -114,9 +115,9 @@ export async function findPublicResource(
     query,
     limit: KNOWLEDGE_SEARCH_HIT_LIMIT,
   });
-  if (!response.ok) return null;
+  if (!isCurrent() || !response.ok) return null;
   const parsed = searchResponse.safeParse(await response.json());
-  if (!parsed.success || attempt.closing || signal.aborted || Date.now() >= attempt.expiresAt) return null;
+  if (!isCurrent() || !parsed.success || signal.aborted) return null;
 
   const passagesBySource = new Map<PublicSource, Set<string>>();
   for (const hit of parsed.data) {
@@ -153,8 +154,8 @@ export async function findPublicResource(
   if (resolved.length === 0) return null;
 
   const currentSession = await verifyAvatarSession(config, attempt, sessionId, signal);
-  if (!currentSession || currentSession.endTime !== null || currentSession.exitStatus !== null ||
-    attempt.closing || signal.aborted || Date.now() >= attempt.expiresAt) return null;
+  if (!isCurrent() || !currentSession || currentSession.endTime !== null || currentSession.exitStatus !== null ||
+    signal.aborted) return null;
 
   return {
     facts: resolved.map(({ facts }) => facts).join('\n\n'),

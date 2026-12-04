@@ -3,7 +3,7 @@ import 'server-only';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import type { AvatarAttempt } from './server-attempts';
-import type { AvatarConfig } from './server-config';
+import type { AvatarProviderConfig } from './server-config';
 import { avatarSessionIdentity, matchesAvatarAttempt, requestAnam, verifyAvatarSession } from './server-provider';
 
 type CloseResult =
@@ -23,7 +23,7 @@ const sessionList = z.object({
   meta: z.object({ total: z.number().int().nonnegative(), next: z.number().int().nullable() }),
 });
 
-async function findAttemptSession(config: AvatarConfig, attempt: AvatarAttempt, signal: AbortSignal) {
+async function findAttemptSession(config: AvatarProviderConfig, attempt: AvatarAttempt, signal: AbortSignal) {
   const query = new URLSearchParams({
     search: attempt.label,
     apiKeyId: attempt.apiKeyId,
@@ -46,7 +46,7 @@ async function findAttemptSession(config: AvatarConfig, attempt: AvatarAttempt, 
   return { status: entries.length ? 'identity-unconfirmed' : 'session-not-observed' } as const;
 }
 
-async function checkClose(config: AvatarConfig, attempt: AvatarAttempt, check: CloseCheck): Promise<CloseResult> {
+async function checkClose(config: AvatarProviderConfig, attempt: AvatarAttempt, check: CloseCheck): Promise<CloseResult> {
   const signal = AbortSignal.timeout(10_000);
   let mayStop = config.mode === 'substitute' || process.env.HOMEPAGE_AVATAR_ANAM_ALLOW_STOP === 'true';
   let result: CloseResult = { status: 'provider-unavailable' };
@@ -98,7 +98,7 @@ async function checkClose(config: AvatarConfig, attempt: AvatarAttempt, check: C
   return result;
 }
 
-export function reconcileAvatarClose(config: AvatarConfig, attempt: AvatarAttempt, hint?: string) {
+export function reconcileAvatarClose(config: AvatarProviderConfig, attempt: AvatarAttempt, hint?: string) {
   let check = checks.get(attempt);
   if (!check) {
     check = {};

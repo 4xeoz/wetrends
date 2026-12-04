@@ -10,7 +10,16 @@ import {
 } from '@/lib/homepage-avatar/contract';
 
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
-  'capacity' | 'timeout' | 'unavailable' | 'cancelled' | 'ended' | 'disconnected' | 'idle';
+  'capacity' | 'timeout' | 'unavailable' | 'cancelled' | 'ended' | 'disconnected' | 'idle' | 'corpus-changed';
+
+const CORPUS_CHECK_INTERVAL_MS = 1_000;
+const CORPUS_CHECK_TIMEOUT_MS = 3_000;
+
+type Availability = {
+  available: boolean;
+  connectionTimeoutMs?: number;
+  attemptStatus?: 'current' | 'changed' | 'unavailable';
+};
 
 type Attempt = {
   video: HTMLVideoElement;
@@ -23,6 +32,7 @@ type Attempt = {
   ready: boolean;
   idle: ReturnType<typeof createAvatarIdleMonitor>;
   connectionTimer?: number;
+  corpusTimer?: number;
   turnId?: string;
   seenTurns: Set<string>;
   toolCalls: Set<string>;
@@ -61,6 +71,7 @@ function stopProvider(attempt: Attempt) {
 
 function releaseAttempt(attempt: Attempt) {
   window.clearTimeout(attempt.connectionTimer);
+  window.clearTimeout(attempt.corpusTimer);
   attempt.idle.close();
   attempt.abort.abort();
   attempt.toolRequest?.abort();
@@ -69,6 +80,13 @@ function releaseAttempt(attempt: Attempt) {
   attempt.video.srcObject = null;
   attempt.video.remove();
   stopProvider(attempt);
+}
+
+async function readAvailability(signal: AbortSignal, attemptId?: string): Promise<Availability> {
+  const path = attemptId ? `${AVATAR_SESSION_PATH}?attemptId=${attemptId}` : AVATAR_SESSION_PATH;
+  const response = await fetch(path, { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Voice guide status is unavailable');
+  return response.json();
 }
 
 export function useHomepageAvatar() {
@@ -92,10 +110,24 @@ export function useHomepageAvatar() {
     }
   }, []);
 
+  const confirmAttempt = useCallback(async (attempt: Attempt) => {
+    if (active.current !== attempt || !attempt.attemptId) return false;
+    const signal = AbortSignal.any([attempt.abort.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
+    try {
+      const result = await readAvailability(signal, attempt.attemptId);
+      if (active.current !== attempt) return false;
+      setConnectionTimeoutMs(result.available ? avatarConnectionTimeoutMs(result.connectionTimeoutMs) : null);
+      if (result.attemptStatus === 'current' && result.available) return true;
+      finish(result.attemptStatus === 'changed' ? 'corpus-changed' : 'disconnected');
+    } catch {
+      if (active.current === attempt) finish('disconnected');
+    }
+    return false;
+  }, [finish]);
+
   useEffect(() => {
     const availability = new AbortController();
-    void fetch(AVATAR_SESSION_PATH, { cache: 'no-store', signal: availability.signal })
-      .then((response) => response.ok ? response.json() : null)
+    void readAvailability(availability.signal)
       .then((result) => {
         if (!availability.signal.aborted && result?.available === true) {
           setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
@@ -113,6 +145,31 @@ export function useHomepageAvatar() {
       finish();
     };
   }, [finish]);
+
+  useEffect(() => {
+    if (state !== 'corpus-changed' || available) return;
+    const availability = new AbortController();
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const signal = AbortSignal.any([availability.signal, AbortSignal.timeout(CORPUS_CHECK_TIMEOUT_MS)]);
+        const result = await readAvailability(signal);
+        if (availability.signal.aborted) return;
+        if (result.available) {
+          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
+          return;
+        }
+      } catch {
+        // Keep the fallback links available while maintenance is in progress.
+      }
+      if (!availability.signal.aborted) timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
+    };
+    timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
+    return () => {
+      availability.abort();
+      window.clearTimeout(timer);
+    };
+  }, [available, state]);
 
   async function start() {
     if (active.current || connectionTimeoutMs === null || !videoSlot.current) return;
@@ -163,7 +220,14 @@ export function useHomepageAvatar() {
 
       const response = await fetch(AVATAR_SESSION_PATH, { method: 'POST', signal: attempt.abort.signal });
       if (!response.ok) {
-        if (canConnect()) finish(response.status === 429 ? 'capacity' : 'unavailable');
+        if (canConnect()) {
+          if (response.status === 409) {
+            setConnectionTimeoutMs(null);
+            finish('corpus-changed');
+          } else {
+            finish(response.status === 429 ? 'capacity' : 'unavailable');
+          }
+        }
         return;
       }
 
@@ -179,6 +243,12 @@ export function useHomepageAvatar() {
         return;
       }
 
+      const monitorCorpus = async () => {
+        if (await confirmAttempt(attempt) && isCurrent()) {
+          attempt.corpusTimer = window.setTimeout(monitorCorpus, CORPUS_CHECK_INTERVAL_MS);
+        }
+      };
+      attempt.corpusTimer = window.setTimeout(monitorCorpus, CORPUS_CHECK_INTERVAL_MS);
       const provider = await createAvatarProvider(session, {
         onSessionId(id) {
           if (!UUID_PATTERN.test(id)) return;
@@ -189,9 +259,10 @@ export function useHomepageAvatar() {
           attempt.sessionId = id;
           if (!isCurrent()) notifyAttemptClosed(attempt);
         },
-        onReady(id) {
+        async onReady(id) {
           if (attempt.ready || !canConnect() || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
             attempt.provider?.getSessionId() !== id) return;
+          if (!await confirmAttempt(attempt) || !canConnect() || attempt.ready) return;
           attempt.ready = true;
           window.clearTimeout(attempt.connectionTimer);
           attempt.idle.ready();
@@ -240,12 +311,18 @@ export function useHomepageAvatar() {
               body: JSON.stringify({ ...call, attemptId: attempt.attemptId }),
               signal: controller.signal,
             });
+            if (resources.status === 409) {
+              if (isCurrent()) await confirmAttempt(attempt);
+              return STALE_RESOURCE_RESULT;
+            }
             const result = resources.ok ? await resources.json() as ResourceResolution & {
               sessionId: string;
               toolCallId: string;
               correlationId: string;
             } : null;
-            if (isCurrentTurn() && !controller.signal.aborted &&
+            if (!isCurrentTurn() || controller.signal.aborted) return STALE_RESOURCE_RESULT;
+            if (!await confirmAttempt(attempt) || !isCurrentTurn() || controller.signal.aborted) return STALE_RESOURCE_RESULT;
+            if (
               result?.sessionId === call.sessionId && result.toolCallId === call.toolCallId &&
               result.correlationId === call.correlationId && typeof result.facts === 'string') {
               setCards(result.cards);
@@ -264,6 +341,7 @@ export function useHomepageAvatar() {
       }
 
       try {
+        if (!await confirmAttempt(attempt) || !canConnect()) return;
         await provider.start(video, microphone);
       } finally {
         if (!isCurrent()) stopProvider(attempt);
@@ -283,6 +361,13 @@ export function useHomepageAvatar() {
     cards,
     videoSlot,
     start,
+    async canOpenCard() {
+      const attempt = active.current;
+      const turn = attempt?.turnId;
+      const search = attempt?.toolRequest;
+      return Boolean(attempt?.ready && turn && search && await confirmAttempt(attempt) &&
+        active.current === attempt && attempt.turnId === turn && attempt.toolRequest === search && !search.signal.aborted);
+    },
     close: () => finish(active.current?.ready ? 'ended' : 'cancelled'),
     resumeAudio: () => {
       const attempt = active.current;

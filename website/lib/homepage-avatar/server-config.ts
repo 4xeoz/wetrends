@@ -1,24 +1,22 @@
 import 'server-only';
 
-import { resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
+import { readActiveCorpus, resolveActiveCorpus, type ActiveCorpus } from './active-corpus';
 import { UUID_PATTERN } from './contract';
-import { isSubstituteId, substituteSourceBindings } from './server-substitute';
+import { isSubstituteId, SUBSTITUTE_KNOWLEDGE_GROUP_ID, substituteSourceBindings } from './substitute-bindings';
 
-type ProviderScope = {
+export type AvatarProviderConfig = {
   apiKey: string;
   apiKeyId: string;
   organizationId: string;
   personaId: string;
   knowledgeGroupId: string;
-  corpus: ActiveCorpus;
+  origin: URL;
+  mode: 'live' | 'substitute';
 };
 
 const PROVIDER_NAMESPACE_PATTERN = /^[a-z0-9_-]{1,128}$/i;
 
-export type AvatarConfig = ProviderScope & {
-  origin: URL;
-  mode: 'live' | 'substitute';
-};
+export type AvatarConfig = AvatarProviderConfig & { corpus: ActiveCorpus };
 
 function controlledOrigin(value: string | undefined) {
   if (!value || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(value)) return null;
@@ -35,18 +33,15 @@ const substituteScope = {
   apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
   organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
   personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
-  knowledgeGroupId: 'aaaaaaaa-0000-4000-8000-000000000004',
+  knowledgeGroupId: SUBSTITUTE_KNOWLEDGE_GROUP_ID,
 };
 
-export function getAvatarConfig(): AvatarConfig | null {
+export function getAvatarProviderConfig(): AvatarProviderConfig | null {
   const origin = controlledOrigin(process.env.HOMEPAGE_AVATAR_ORIGIN);
   if (!origin) return null;
 
   const mode = process.env.HOMEPAGE_AVATAR_MODE;
-  if (mode === 'substitute') {
-    const corpus = resolveActiveCorpus(substituteScope.knowledgeGroupId, substituteSourceBindings());
-    return corpus ? { origin, mode, ...substituteScope, corpus } : null;
-  }
+  if (mode === 'substitute') return { origin, mode, ...substituteScope };
 
   if (mode !== 'live' || process.env.HOMEPAGE_AVATAR_LIVE_GATE !== 'approved-single-attempt') return null;
 
@@ -58,18 +53,26 @@ export function getAvatarConfig(): AvatarConfig | null {
   if (!apiKey || ![apiKeyId, personaId].every((id) => UUID_PATTERN.test(id))) return null;
   if (![organizationId, knowledgeGroupId].every((id) => PROVIDER_NAMESPACE_PATTERN.test(id))) return null;
   if ([apiKeyId, organizationId, personaId, knowledgeGroupId].some(isSubstituteId)) return null;
+  return { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId };
+}
 
+export function getAvatarConfig(provider: AvatarProviderConfig): AvatarConfig | null {
+  const { knowledgeGroupId, mode } = provider;
+  const manifestPath = process.env.HOMEPAGE_AVATAR_ACTIVE_CORPUS_FILE;
   try {
-    const bindings: unknown = JSON.parse(process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS ?? '');
-    const corpus = resolveActiveCorpus(knowledgeGroupId, bindings);
-    if (corpus && [...corpus.sourcesByDocument.keys()].some(isSubstituteId)) return null;
-    return corpus ? { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId, corpus } : null;
+    const corpus = manifestPath !== undefined
+      ? readActiveCorpus(manifestPath, knowledgeGroupId, mode === 'substitute')
+      : resolveActiveCorpus(knowledgeGroupId, mode === 'substitute'
+        ? substituteSourceBindings()
+        : JSON.parse(process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS ?? ''));
+    if (!corpus || (mode === 'live' && [...corpus.sourcesByDocument.keys()].some(isSubstituteId))) return null;
+    return { ...provider, corpus };
   } catch {
     return null;
   }
 }
 
-export function acceptsAvatarRequest(request: Request, config: AvatarConfig) {
+export function acceptsAvatarRequest(request: Request, config: AvatarProviderConfig) {
   const host = request.headers.get('host');
   const forwardingHost = request.headers.get('x-forwarded-host');
   if (host !== config.origin.host || (forwardingHost && forwardingHost !== host)) return false;

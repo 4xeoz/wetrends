@@ -1,33 +1,14 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { approvedSources } from './approved-sources';
-import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
+import { SUBSTITUTE_KNOWLEDGE_GROUP_ID, substituteDocumentId } from './substitute-bindings';
 import { getSubstituteSearchFixtures } from './substitute-search-fixtures';
 
 type SessionFixture = { stopTime?: string; readsAfterStop: number };
 const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
 const listReads = new WeakMap<AvatarAttempt, number>();
-const SUBSTITUTE_ID_PREFIX = 'aaaaaaaa-0000-4000-8000-';
-
-function substituteDocumentId(sourceId: string) {
-  const suffix = createHash('sha256').update(sourceId).digest('hex').slice(0, 12);
-  return `${SUBSTITUTE_ID_PREFIX}${suffix}`;
-}
-
-export function isSubstituteId(id: string) {
-  return id.toLowerCase().startsWith(SUBSTITUTE_ID_PREFIX);
-}
-
-export function substituteSourceBindings(): ActiveSourceBinding[] {
-  return approvedSources.map(({ id, revision }) => ({
-    sourceId: id,
-    documentId: substituteDocumentId(id),
-    sourceRevision: revision,
-  }));
-}
 
 export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (request.headers.get('authorization') !== 'Bearer substitute-only-authorization') {
@@ -95,7 +76,7 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({});
   }
 
-  if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
+  if (pathname === `/v1/knowledge/groups/${SUBSTITUTE_KNOWLEDGE_GROUP_ID}/search` && request.method === 'POST') {
     const { query, limit } = await request.json();
     if (typeof query !== 'string' || limit !== 9) return Response.json({}, { status: 400 });
     const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }, index) => {

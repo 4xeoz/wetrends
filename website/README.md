@@ -42,6 +42,25 @@ The SDK's native Knowledge Tool completion event provides turn correlation and o
 
 Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed documents, provider retention and terminal session status are operator acceptance checks. The server-only gate checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona and Knowledge Group. Configure `HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS` as a JSON array of `{ sourceId, documentId, sourceRevision }` for the exact current revisions verified retrievable in that group. An attempt uses one corpus revision. The gate reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled.
 
+#### Withdraw or replace active content
+
+For cutover during a controlled run, set `HOMEPAGE_AVATAR_ACTIVE_CORPUS_FILE` to an absolute path to a server-owned JSON file. Its fields are `revision` (a fresh UUID for each publication), `verifiedKnowledgeGroupId` (the verified configured group ID or `null` during cutover), and `bindings` (the approved binding array above). Bindings can carry an `expiresAt` timestamp in ISO 8601 format. Write the whole next manifest to a separate file in the same directory and atomically rename it over the active file. A configured file takes precedence over the startup bindings. Invalid, empty, or unverified manifests suspend new starts.
+
+To withdraw a source when provider cutover still needs verification, publish a new revision with `verifiedKnowledgeGroupId: null`. This invalidates existing calls and clears their Clipboard. Retire the old provider document or otherwise verify that the saved Persona cannot retrieve it. Check the exact currently indexed documents and expected passages in the intended group. Publish another revision with only the verified active bindings. A live binding that expires also suspends new starts until the remaining corpus has been verified and republished. In the substitute, a change in the non-expired bindings ends old calls and leaves the verified remainder available.
+
+The homepage and server check for a new revision while a call is active. The homepage releases media, clears the Clipboard and offers a fresh start or the existing site links. The server keeps the old attempt available for exact reconciliation and follows the same authorised stop gate described below. A fresh live check uses a fresh controlled process after checking the prior call's terminal state. Verify the saved Persona's effective corpus and the actual in-progress call cutover before release.
+
+To exercise withdrawal through the homepage substitute, run the following from `website/`. Keep the manifest dedicated to this check because the test replaces it with successive snapshots.
+
+```bash
+fixture_dir=$(mktemp -d)
+node scripts/export-homepage-avatar-sources.mjs --substitute-manifest > "$fixture_dir/active.json"
+HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 \
+  HOMEPAGE_AVATAR_ACTIVE_CORPUS_FILE="$fixture_dir/active.json" yarn dev --hostname 127.0.0.1 --port 3000
+```
+
+From a second terminal, point `HOMEPAGE_AVATAR_TEST_MANIFEST` at that absolute path and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-withdrawal.cjs`. The check covers Nopeca withdrawal without a follow-up, late results, expiry, an empty corpus, exact substitute session termination, and fresh calls with still-approved sources.
+
 #### Review the approved corpus
 
 Use Node.js 22.18 or later to list the source IDs, public URLs, current revisions and filenames. Export each approved document separately and use its listed filename for review and handover.
