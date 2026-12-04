@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AVATAR_DESTINATION_PATH, SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution } from './contract';
 import type { AvatarAttempt } from './server-attempts';
 import type { AvatarConfig, AvatarProviderConfig } from './server-config';
+import { asksForServicesOverview } from './question-scope';
 import { respondAsAnam } from './server-substitute';
 import type { PublicSource } from './source-projection';
 
@@ -24,8 +25,9 @@ const searchHit = z.object({
   documentId: z.string().regex(UUID_PATTERN),
   content: z.string(),
 });
-const searchResponse = z.array(z.unknown()).max(20);
 const KNOWLEDGE_SEARCH_HIT_LIMIT = 9;
+const SERVICES_OVERVIEW_SEARCH_HIT_LIMIT = 20;
+const searchResponse = z.array(z.unknown()).max(SERVICES_OVERVIEW_SEARCH_HIT_LIMIT);
 const MAX_RESOLVED_SOURCES = 3;
 const MIN_SUBSTANTIVE_PASSAGE_LENGTH = 24;
 
@@ -111,16 +113,18 @@ export async function findPublicResource(
     (attempt.verifiedSessionId && attempt.verifiedSessionId !== session.id)) return null;
   attempt.verifiedSessionId = session.id;
 
+  const servicesOverview = asksForServicesOverview(query);
+  const limit = servicesOverview ? SERVICES_OVERVIEW_SEARCH_HIT_LIMIT : KNOWLEDGE_SEARCH_HIT_LIMIT;
   const response = await requestAnam(config, attempt, `/v1/knowledge/groups/${attempt.knowledgeGroupId}/search`, signal, {
     query,
-    limit: KNOWLEDGE_SEARCH_HIT_LIMIT,
+    limit,
   });
   if (!isCurrent() || !response.ok) return null;
   const parsed = searchResponse.safeParse(await response.json());
   if (!isCurrent() || !parsed.success || signal.aborted) return null;
 
   const passagesBySource = new Map<PublicSource, Set<string>>();
-  for (const hit of parsed.data.slice(0, KNOWLEDGE_SEARCH_HIT_LIMIT)) {
+  for (const hit of parsed.data.slice(0, limit)) {
     const candidate = searchHit.safeParse(hit);
     if (!candidate.success) continue;
     const source = config.corpus.sourcesByDocument.get(candidate.data.documentId.toLowerCase());
@@ -138,8 +142,16 @@ export async function findPublicResource(
   const sourcesWithCards = [];
   const sourcesWithoutCards = [];
   for (const [source, passages] of passagesBySource) {
-    const facts = source.factPassages.filter((passage) => passages.has(passage)).join('\n\n');
-    if (!facts || !source.matchesQuery(query, facts)) continue;
+    let facts: string;
+    if (servicesOverview) {
+      const isService = source.id.startsWith('service:') || source.id === 'public:events' || source.id === 'public:photoshoots';
+      const [overview] = source.factPassages;
+      if (!isService || !passages.has(overview) || !source.card) continue;
+      facts = `${source.card.title}: ${overview}`;
+    } else {
+      facts = source.factPassages.filter((passage) => passages.has(passage)).join('\n\n');
+      if (!facts || !source.matchesQuery(query, facts)) continue;
+    }
     const params = new URLSearchParams({ attemptId: attempt.id, sourceId: source.id, sourceRevision: source.revision });
     const card = candidates.has(source.id) && source.card
       ? { ...source.card, href: `${AVATAR_DESTINATION_PATH}?${params}` }
@@ -153,7 +165,8 @@ export async function findPublicResource(
     else sourcesWithoutCards.push(result);
   }
 
-  const resolved = sourcesWithCards.concat(sourcesWithoutCards).slice(0, MAX_RESOLVED_SOURCES);
+  const ranked = sourcesWithCards.concat(sourcesWithoutCards);
+  const resolved = servicesOverview ? ranked : ranked.slice(0, MAX_RESOLVED_SOURCES);
   if (resolved.length === 0) return null;
 
   const currentSession = await verifyAvatarSession(config, attempt, sessionId, signal);
@@ -162,7 +175,7 @@ export async function findPublicResource(
 
   return {
     facts: resolved.map(({ facts }) => facts).join('\n\n'),
-    cards: resolved.flatMap(({ card }) => card ? [card] : []),
+    cards: sourcesWithCards.slice(0, MAX_RESOLVED_SOURCES).flatMap(({ card }) => card ? [card] : []),
     evidence: resolved.map(({ evidence }) => evidence),
   };
 }

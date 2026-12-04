@@ -244,6 +244,33 @@ async function main() {
     assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information/);
     assert.equal(await clipboard.getByRole('link').count(), 0);
 
+    const servicesOverviewLookup = page.waitForResponse((response) =>
+      response.url() === `${origin}/api/homepage-avatar/resources/` &&
+      response.request().postDataJSON()?.correlationId === 'services-overview-turn');
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'services-overview-turn',
+      query: 'What services do you offer?',
+      candidateResourceIds: ['case:nopeca'],
+    }));
+    const servicesOverview = await (await servicesOverviewLookup).json();
+    assert.ok(Array.isArray(servicesOverview.evidence), 'The overview must return approved service evidence');
+    assert.deepEqual(servicesOverview.evidence.map(({ sourceId }) => sourceId).sort(), [
+      'public:events', 'public:photoshoots', 'service:animation', 'service:brand-identity',
+      'service:content-strategy', 'service:social-media', 'service:video-production', 'service:web-design',
+    ]);
+    assert.equal(servicesOverview.facts, await page.evaluate(() => window.avatarJourney.answers.at(-1)));
+    assert.doesNotMatch(servicesOverview.facts, /No approved information|Nopeca/);
+    assert.deepEqual(servicesOverview.cards, []);
+    assert.equal(await clipboard.getByRole('link').count(), 0);
+
+    await page.evaluate(() => window.avatarJourney.ask({
+      correlationId: 'qualified-services-overview-turn',
+      query: 'What services do you offer for a kitchen renovation?',
+      candidateResourceIds: ['service:web-design'],
+    }));
+    assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information/);
+    assert.equal(await clipboard.getByRole('link').count(), 0);
+
     const [currentTurn, staleTurn, transcriptFallback] = await page.evaluate(async () => {
       const journey = window.avatarJourney;
       journey.turn('unknown', 'speech-start');
@@ -273,7 +300,7 @@ async function main() {
     const closedLink = await page.request.get(destination.href, { maxRedirects: 0 });
     assert.equal(closedLink.headers().location, '/#contact');
     assert.equal(providerRequests, 0);
-    console.log('PASS homepage opt-in, Nopeca Clipboard, CMS/SEO details, launch follow-up, quote fallback and local microphone release');
+    console.log('PASS homepage opt-in, services overview, Nopeca Clipboard, CMS/SEO details, launch follow-up, quote fallback and local microphone release');
   } finally {
     await browser.close();
   }

@@ -9,6 +9,17 @@ function normalizeTopic(text: string) {
   return text.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+export function asksForServicesOverview(query: string) {
+  const normalized = normalizeTopic(query)
+    .replace(/^please /, '')
+    .replace(/^(?:can|could|would) you /, '')
+    .replace(/^tell me (?=(?:what|which) )/, '')
+    .replace(/ please$/, '');
+  return /^(?:what|which) (?:kinds? of |types? of )?services? (?:(?:do you|does wetrends|you|wetrends) (?:offer|provide|have)|(?:are|is) available)(?: here)?$/.test(normalized) ||
+    /^(?:what do you do|what does wetrends do|what can you help (?:me|us) with|what do you (?:offer|provide))$/.test(normalized) ||
+    /^(?:(?:list|show me|tell me about) )?(?:all |the )?(?:wetrends |your )?services?(?: overview| offerings)?$/.test(normalized);
+}
+
 export function mentionsTopic(text: string, labels: readonly string[]) {
   const normalizedText = ` ${normalizeTopic(text)} `;
   return labels.some((label) => {

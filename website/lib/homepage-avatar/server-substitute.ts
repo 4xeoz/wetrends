@@ -78,7 +78,16 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
 
   if (pathname === `/v1/knowledge/groups/${SUBSTITUTE_KNOWLEDGE_GROUP_ID}/search` && request.method === 'POST') {
     const { query, limit } = await request.json();
-    if (typeof query !== 'string' || limit !== 9) return Response.json({}, { status: 400 });
+    if (typeof query !== 'string' || (limit !== 9 && limit !== 20)) return Response.json({}, { status: 400 });
+    if (/^What services do you offer\b/i.test(query)) {
+      // A broad provider search can rank cases alongside services.
+      return Response.json(approvedSources.slice().reverse().slice(0, limit).map((source) => ({
+        documentId: substituteDocumentId(source.id),
+        content: source.factPassages[0],
+        score: 0.91,
+        chunkIndex: 0,
+      })));
+    }
     const results = getSubstituteSearchFixtures(query).slice(0, limit).flatMap(({ sourceId, passage }, index) => {
       const source = approvedSources.find(({ id }) => id === sourceId);
       const content = source?.factPassages.filter((fact) => passage.test(fact)).join('\n\n');
