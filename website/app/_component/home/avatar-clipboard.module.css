@@ -2,6 +2,26 @@
   display: flow-root;
 }
 
+.controls {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 3px;
+}
+
+.controls button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--guide-accent);
+  border-radius: 999px;
+  color: white;
+  background: var(--guide-accent);
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.controls button:hover { background: #a3244a; }
+.controls button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+
 [data-avatar-placement='hero']:not([data-avatar-measuring-contact]) .viewport {
   position: absolute;
   inset-inline: 0;
@@ -20,18 +40,19 @@
   box-shadow: 0 16px 40px #33091c50;
 }
 
-[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .viewport {
   position: absolute;
   inset-inline: 0;
   bottom: calc(100% + 12px);
   max-height: min(18rem, calc(100dvh - 100% - var(--avatar-bottom, 16px) - 24px));
-  margin: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
+[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel { margin: 0; }
+
 @media (min-width: 1024px) {
-  [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .panel {
+  [data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .viewport {
     inset-inline: auto calc(100% + 12px);
     bottom: 0;
     width: 21rem;

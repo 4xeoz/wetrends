@@ -9,9 +9,10 @@ function interpolate(from: number, to: number, progress: number) {
   return from + (to - from) * progress;
 }
 
-export function useHomepageAvatarPlacement(clipboardId: string) {
+export function useHomepageAvatarPlacement() {
   const heroSlot = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLElement>(null);
+  const clipboardViewport = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const slot = heroSlot.current;
@@ -20,7 +21,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
 
     const heroSection = slot.closest('section');
     const contactSlot = document.getElementById('homepage-avatar-contact-slot');
-    const clipboard = document.getElementById(clipboardId);
+    const clipboard = clipboardViewport.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let contactWidth = 0;
@@ -120,7 +121,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
         const element = target instanceof Element ? target : target.parentElement;
         return !element?.closest('[data-avatar-captions]');
       });
-      // Caption text stays inside a fixed-height area. Mounting or removing it still changes the panel height.
+      // Caption updates stay inside the video and cannot change its height.
       if (affectsSize) scheduleContactMeasurement();
     });
     content.observe(panel, {
@@ -145,7 +146,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
       document.fonts.removeEventListener('loadingdone', scheduleContactMeasurement);
       reducedMotion.removeEventListener('change', schedule);
     };
-  }, [clipboardId]);
+  }, []);
 
-  return { heroSlot, surface };
+  return { heroSlot, surface, clipboardViewport };
 }

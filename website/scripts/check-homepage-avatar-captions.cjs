@@ -83,6 +83,41 @@ function settleScroll(page) {
   return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+async function visitorSendsFromTheVideo(browser) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 }, { width: 390, height: 844 }]) {
+    const { page, guide, captions, close } = await openGuide(browser, viewport);
+    try {
+      const input = guide.getByRole('textbox', { name: 'Type a question' });
+      const send = guide.getByRole('button', { name: 'Send', exact: true });
+      const video = guide.locator('video');
+      await page.evaluate(() => document.fonts.ready);
+      await settleScroll(page);
+      const media = await video.boundingBox();
+      assert.equal(await video.count(), 1);
+      const assertInVideo = async (locator, label) => {
+        const box = await locator.boundingBox();
+        assert.ok(box.x >= media.x && box.y >= media.y && box.x + box.width <= media.x + media.width
+          && box.y + box.height <= media.y + media.height, `${label} is within the video at ${viewport.width}px`);
+      };
+      await assertInVideo(input, 'Type a question');
+      await assertInVideo(send, 'Send');
+      await assertInVideo(close, 'Close voice guide');
+      await assertInVideo(captions, 'Live captions');
+
+      const question = 'Could you show me an education website?';
+      await input.fill(question);
+      await send.click();
+      await captions.getByText(question, { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.sentQuestions.map(({ text }) => text)), [question]);
+      await close.click();
+      await input.waitFor({ state: 'hidden' });
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('PASS the video contains Live captions, the editable question, Send and Close on desktop and mobile');
+}
+
 async function stableCaptions(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const { page, guide, captions, close } = await openGuide(browser, viewport);
@@ -354,6 +389,7 @@ async function captionsClearWithVoiceSession(browser) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    await visitorSendsFromTheVideo(browser);
     await visitorCanRetryAnUnansweredQuestion(browser);
     await visitorSwitchesBetweenSpeechAndText(browser);
     await stableCaptions(browser);

@@ -2,6 +2,7 @@
 
 import { useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { PhoneOff, Volume2 } from 'lucide-react';
 import AvatarClipboard from './avatar-clipboard';
 import AvatarStandbyMedia from './avatar-standby-media';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
@@ -33,7 +34,7 @@ const retryableStates = new Set<HomepageAvatarState>([
 
 export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar();
-  const { heroSlot, surface } = useHomepageAvatarPlacement(clipboardId);
+  const { heroSlot, surface, clipboardViewport } = useHomepageAvatarPlacement();
   const voiceAction = useRef<HTMLButtonElement>(null);
   const clipboardAction = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
@@ -50,6 +51,7 @@ export default function HeroAvatarPreview() {
     voiceStatus[available || guide.state === 'corpus-changed' ? guide.state : 'unavailable'];
   const startLabel = retryableStates.has(guide.state) ? 'Try again' : 'Talk To Your Guide';
   const actionLabel = starting ? 'Cancel voice guide' : ready ? 'Close voice guide' : startLabel;
+  const statusClass = standby || (ready && guide.caption) ? 'sr-only' : styles.previewStatus;
 
   return (
     <div className={styles.guideSlot}>
@@ -70,62 +72,86 @@ export default function HeroAvatarPreview() {
               ref={guide.videoSlot}
               aria-hidden="true"
             />
-          </div>
-          <div className={styles.guideContent}>
-            <p className={standby ? 'sr-only' : styles.previewStatus} role="status">
-              <span>{status}</span>
-            </p>
-            {ready && (
-              <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
-                <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
-                <div className={styles.guideCaptionText}>
-                  {guide.caption && <span>{guide.caption.text}</span>}
-                </div>
-              </section>
-            )}
-            {ready && (
-              <form
-                className={styles.guideComposer}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  guide.sendQuestion();
-                }}
-              >
-                <input
-                  type="text"
-                  aria-label="Type a question"
-                  placeholder="Type a question"
-                  autoComplete="off"
-                  enterKeyHint="send"
-                  value={guide.draft}
-                  onChange={(event) => guide.editDraft(event.target.value)}
-                />
-                <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
-                {guide.textSendStatus === 'rejected' && <p role="status">Message could not be sent. Try again.</p>}
-                {guide.textSendStatus === 'unanswered' && <p role="status">No reply from the guide yet. You can try again.</p>}
-              </form>
-            )}
-            {available && (
-              <div className={styles.guideControls}>
-                <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
-                  {actionLabel}
-                </button>
-                {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
-                {guide.cards.length > 0 && !guide.clipboardDeferred && (
-                  <button
-                    ref={clipboardAction}
-                    type="button"
-                    aria-expanded={guide.clipboardOpen}
-                    aria-controls={clipboardId}
-                    onClick={guide.toggleClipboard}
+            <div className={styles.guideContent}>
+              <p className={statusClass} role="status">
+                <span>{status}</span>
+              </p>
+              {ready && (
+                <>
+                  <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
+                    <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
+                    <div className={styles.guideCaptionText}>
+                      {guide.caption && <span>{guide.caption.text}</span>}
+                    </div>
+                  </section>
+                  <form
+                    className={styles.guideComposer}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      guide.sendQuestion();
+                    }}
                   >
-                    {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
-                  </button>
-                )}
-              </div>
-            )}
+                    <input
+                      type="text"
+                      aria-label="Type a question"
+                      placeholder="Type a question"
+                      autoComplete="off"
+                      enterKeyHint="send"
+                      value={guide.draft}
+                      onChange={(event) => guide.editDraft(event.target.value)}
+                    />
+                    <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
+                  </form>
+                  {guide.textSendStatus && (
+                    <p className={styles.guideSendStatus} role="status">
+                      {guide.textSendStatus === 'rejected'
+                        ? 'Message could not be sent. Try again.'
+                        : 'No reply from the guide yet. You can try again.'}
+                    </p>
+                  )}
+                </>
+              )}
+              {available && (
+                <button
+                  className={styles.voiceAction}
+                  ref={voiceAction}
+                  type="button"
+                  onClick={active ? guide.close : guide.start}
+                  title={ready ? 'End call' : undefined}
+                >
+                  <span className={ready ? 'sr-only' : undefined}>{actionLabel}</span>
+                  {ready && <PhoneOff aria-hidden="true" size={19} />}
+                </button>
+              )}
+              {guide.canResumeAudio && (
+                <button
+                  className={styles.guideAudioAction}
+                  type="button"
+                  aria-label="Enable guide audio"
+                  title="Enable guide audio"
+                  onClick={guide.resumeAudio}
+                >
+                  <Volume2 aria-hidden="true" size={19} />
+                </button>
+              )}
+            </div>
           </div>
-          <AvatarClipboard id={clipboardId} cards={guide.clipboardOpen ? guide.cards : []} />
+          <AvatarClipboard
+            id={clipboardId}
+            viewportRef={clipboardViewport}
+            cards={guide.clipboardOpen ? guide.cards : []}
+            control={available && guide.cards.length > 0 && !guide.clipboardDeferred && (
+              <button
+                ref={clipboardAction}
+                type="button"
+                aria-expanded={guide.clipboardOpen}
+                aria-controls={clipboardId}
+                onClick={guide.toggleClipboard}
+              >
+                {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
+              </button>
+            )}
+          />
         </section>
       </div>
     </div>
