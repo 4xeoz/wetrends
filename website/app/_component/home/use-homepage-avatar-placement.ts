@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef } from 'react';
+import styles from './hero.module.css';
 
 const cornerInset = 16;
 const cornerWidth = 320;
@@ -20,6 +21,7 @@ export function useHomepageAvatarPlacement() {
     if (!slot || !panel) return;
 
     const heroSection = slot.closest('section');
+    const analyticsSlot = heroSection?.querySelector(`.${styles.analyticsSlot}`);
     const contactSlot = document.getElementById('homepage-avatar-contact-slot');
     const clipboard = clipboardViewport.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,6 +29,12 @@ export function useHomepageAvatarPlacement() {
     let contactWidth = 0;
     let contactShellHeight = 0;
     let contactSizeChanged = true;
+
+    const restoreGuideOwnership = () => {
+      if (!contactSlot?.hasAttribute('aria-owns')) return;
+      contactSlot.removeAttribute('aria-owns');
+      contactSlot.setAttribute('aria-hidden', 'true');
+    };
 
     const measureContact = () => {
       const fullHeight = panel.getBoundingClientRect().height;
@@ -60,6 +68,7 @@ export function useHomepageAvatarPlacement() {
       const dockProgress = contact ? Math.min(1, Math.max(0, (dockStart - contact.top) / (dockStart - dockEnd))) : 0;
       const dockTravel = reducedMotion.matches ? Number(dockProgress >= 0.5) : dockProgress;
 
+      if (dockTravel < 1) restoreGuideOwnership();
       if (travel === 0 && dockTravel === 0) {
         panel.dataset.avatarPlacement = 'hero';
         slot.style.removeProperty('--avatar-hero-height');
@@ -76,11 +85,16 @@ export function useHomepageAvatarPlacement() {
 
       const width = Math.min(cornerWidth, viewportWidth - cornerInset * 2);
       const left = viewportWidth - cornerInset - width;
-      if (contact && dockTravel === 1) {
+      if (contactSlot && contact && dockTravel === 1) {
         const enteringContact = panel.dataset.avatarPlacement !== 'contact';
         panel.dataset.avatarPlacement = 'contact';
         panel.style.setProperty('--avatar-contact-top', `${contact.top - hero.top}px`);
         panel.style.setProperty('--avatar-contact-left', `${contact.left - hero.left}px`);
+        if (!contactSlot.hasAttribute('aria-owns')) {
+          // Keep the player mounted while exposing it between the contact details and form steps.
+          contactSlot.removeAttribute('aria-hidden');
+          contactSlot.setAttribute('aria-owns', panel.id);
+        }
         if (enteringContact) measureContact();
         return;
       }
@@ -120,6 +134,8 @@ export function useHomepageAvatarPlacement() {
     const resize = new ResizeObserver(schedule);
     resize.observe(slot);
     resize.observe(document.body);
+    // Removing the inline notice can shift the centered Hero slot without resizing it or the document.
+    if (analyticsSlot) resize.observe(analyticsSlot, { box: 'border-box' });
     if (clipboard) resize.observe(clipboard);
     const content = new MutationObserver((changes) => {
       const affectsSize = changes.some(({ target }) => {
@@ -145,6 +161,7 @@ export function useHomepageAvatarPlacement() {
       window.cancelAnimationFrame(frame);
       resize.disconnect();
       content.disconnect();
+      restoreGuideOwnership();
       heroSection?.style.removeProperty('--avatar-hero-clipboard-height');
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', scheduleContactMeasurement);

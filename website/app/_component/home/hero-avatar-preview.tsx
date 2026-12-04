@@ -61,6 +61,7 @@ export default function HeroAvatarPreview() {
       <div ref={heroSlot} className={styles.guideReveal}>
         <section
           ref={surface}
+          id="homepage-avatar-guide"
           className={styles.preview}
           aria-label="WeTrends AI guide"
           data-avatar-placement="hero"

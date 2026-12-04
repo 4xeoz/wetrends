@@ -42,14 +42,22 @@ async function openHomepage(browser, options, resolveAvailability) {
   return { page, guide, status, start, requests, releaseAvailability };
 }
 
-async function snapshot(page, guide) {
+async function snapshot(page, guide, placement) {
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return {
     panel: await guide.boundingBox(),
     nextSection: await page.locator('#subhero').boundingBox(),
     enquiryStep: await page.getByText('Step 1 of 4').boundingBox(),
+    ...(placement === 'dock' && { contactSlot: await page.locator('#homepage-avatar-contact-slot').boundingBox() }),
   };
+}
+
+function assertDockAligned({ panel, contactSlot }) {
+  for (const coordinate of ['x', 'y', 'width', 'height']) {
+    assert.ok(Math.abs(panel[coordinate] - contactSlot[coordinate]) <= 1,
+      `Docked guide ${coordinate} must match its enquiry slot: ${JSON.stringify({ panel, contactSlot })}`);
+  }
 }
 
 function assertStable(before, after) {
@@ -140,11 +148,12 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
     }, { panel: await guide.elementHandle(), indicator: await step.elementHandle(), placement });
     assert.equal(await status.innerText(), checkingMessage);
     assert.equal(await guide.getByRole('link').count(), 0);
-    const before = await snapshot(page, guide);
+    const before = await snapshot(page, guide, placement);
     if (placement === 'corner') {
       assert.ok(Math.abs(320 - before.panel.x - before.panel.width - 16) <= 1);
       assert.ok(Math.abs(844 - before.panel.y - before.panel.height - 16) <= 1);
     } else {
+      assertDockAligned(before);
       assert.ok(before.panel.y > 0 && before.panel.y + before.panel.height < before.enquiryStep.y);
       assert.ok(before.enquiryStep.y < heroViewport.height);
     }
@@ -152,7 +161,9 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
     releaseAvailability();
     await status.getByText(unavailableMessage, { exact: true }).waitFor();
     assert.equal(await start.count(), 0);
-    const maxDelta = assertStable(before, await snapshot(page, guide));
+    const after = await snapshot(page, guide, placement);
+    if (placement === 'dock') assertDockAligned(after);
+    const maxDelta = assertStable(before, after);
     assert.equal(await guide.getByRole('link').count(), 0);
     assert.equal(await guide.getByRole('button').count(), 0);
     await assertNoVoiceStart(page, requests);

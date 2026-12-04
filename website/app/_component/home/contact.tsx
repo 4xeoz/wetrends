@@ -173,7 +173,7 @@ export default function Contact({ avatarEnabled }: { avatarEnabled: boolean }) {
               {/* Form container with border */}
               <div className="absolute -inset-px rounded-2xl sm:rounded-3xl bg-gradient-to-b from-white/20 to-transparent pointer-events-none" />
               <div className="relative rounded-2xl sm:rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6 md:p-8 backdrop-blur-sm">
-                {avatarEnabled && <div id="homepage-avatar-contact-slot" className={styles.contactSlot} aria-hidden="true" />}
+                {avatarEnabled && <div id="homepage-avatar-contact-slot" className={styles.contactSlot} role="group" aria-hidden="true" />}
                 <ContactForm avatarEnabled={avatarEnabled} />
               </div>
             </div>

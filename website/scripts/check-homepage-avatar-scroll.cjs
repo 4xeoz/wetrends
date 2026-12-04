@@ -169,6 +169,35 @@ async function openHomepage(browser, options, hash = '') {
   return { page, notice, guide, start, requests };
 }
 
+async function expectGuideReadingOrder(page, docked) {
+  const browserSession = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await browserSession.send('Accessibility.getFullAXTree');
+    const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+    const order = [];
+    function visit(node) {
+      if (!node.ignored) order.push(node);
+      for (const id of node.childIds ?? []) visit(byId.get(id));
+    }
+    visit(nodes[0]);
+
+    const index = (role, name) => order.findIndex((node) => node.role.value === role && node.name?.value === name);
+    const guides = order.filter((node) => node.role.value === 'region' && node.name?.value === 'WeTrends AI guide');
+    assert.equal(guides.length, 1, 'Chromium exposes one guide region');
+    const guide = order.indexOf(guides[0]);
+    const heading = index('heading', "Let's Work Together");
+    const contactInfo = index('link', 'Got questions? View our FAQs');
+    const step = order.findIndex((node) => node.role.value === 'paragraph' &&
+      node.childIds?.map((id) => byId.get(id)?.name?.value).join('') === 'Step 1 of 4');
+    assert.ok(heading >= 0 && contactInfo >= 0 && step >= 0, 'Chromium exposes the enquiry heading, details and step label');
+    const actual = [[guide, 'guide'], [heading, 'heading'], [contactInfo, 'contact details'], [step, 'step label']]
+      .sort(([a], [b]) => a - b).map(([, name]) => name);
+    assert.deepEqual(actual, docked ? ['heading', 'contact details', 'guide', 'step label'] : ['guide', 'heading', 'contact details', 'step label']);
+  } finally {
+    await browserSession.detach();
+  }
+}
+
 async function directContactAndFastReverse(browser) {
   for (const mobile of [false, true]) {
     const { page, guide, start, requests } = await openHomepage(browser, {
@@ -192,13 +221,16 @@ async function directContactAndFastReverse(browser) {
       await page.setViewportSize({ width: 430, height: 900 });
       await settleScroll(page);
       await expectDocked(guide, step);
+      await expectGuideReadingOrder(page, true);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     } else {
       await expectDocked(guide, step);
+      await expectGuideReadingOrder(page, true);
       await dragScrollbarToTop(page);
     }
     await settleScroll(page);
     assert.ok((await guide.boundingBox()).width > 348, 'Guide should return to its Hero width');
+    await expectGuideReadingOrder(page, false);
     const documentStepTop = await stepY();
     await scrollToServices(page);
     await expectCorner(guide, start);
@@ -214,6 +246,7 @@ async function directContactAndFastReverse(browser) {
     await page.close();
   }
   console.log('PASS the same voice entry follows direct contact, desktop scrollbar dragging and fast scroll on desktop and mobile');
+  console.log('PASS Chromium reads the docked guide after contact information and before the enquiry steps, then restores Hero order');
 }
 
 async function idleScroll(browser) {
