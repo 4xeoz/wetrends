@@ -24,6 +24,8 @@ export type AvatarSession = {
   mode: 'live' | 'substitute';
 };
 
+export type AvatarPreview = { imageUrl: string; videoUrl?: string };
+
 export type ResourceToolCall = {
   sessionId: string;
   toolCallId: string;

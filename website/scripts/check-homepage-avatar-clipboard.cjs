@@ -43,7 +43,7 @@ async function checkDockWithOpenClipboard(browser) {
       const close = guide.getByRole('button', { name: 'Close voice guide' });
       const step = page.getByText('Step 1 of 4', { exact: true });
       await page.getByRole('button', { name: 'Decline', exact: true }).click();
-      await guide.getByRole('button', { name: 'Start voice guide' }).click();
+      await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
       await guide.getByText('Ready. Ask a question in English.').waitFor();
       await scrollToServices(page);
       await close.evaluate((button) => button.focus({ preventScroll: true }));
@@ -194,11 +194,11 @@ async function checkMobileKeyboard(browser) {
     const step = page.getByText('Step 1 of 4', { exact: true });
     const analytics = page.getByRole('complementary', { name: 'Analytics preference' });
     await analytics.waitFor();
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await guide.getByText('Ready. Ask a question in English.').waitFor();
     const player = await guide.locator('video').elementHandle();
     await name.evaluate((input) => input.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.waitForFunction(() => document.querySelector('[aria-labelledby="homepage-ai-guide-title"]').dataset.avatarPlacement === 'contact');
+    await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'contact');
     await name.fill('Taylor');
     const show = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
     const keyboard = (open) => page.evaluate((shown) => window.setEnquiryKeyboard(shown), open);
@@ -330,7 +330,7 @@ async function main() {
     const noMatch = /No approved information.*Say what is missing.*enquiry route/;
     const staleSearch = /Discard this search.*current question/;
     await page.getByRole('button', { name: 'Decline', exact: true }).click();
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await status.getByText('Ready. Ask a question in English.').waitFor();
 
     const openCard = async (name, pathname) => {
@@ -483,7 +483,7 @@ async function main() {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(origin);
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await status.getByText('Ready. Ask a question in English.').waitFor();
     const startsBeforeControls = voiceStarts;
     const hideClipboard = guide.getByRole('button', { name: 'Hide Clipboard', exact: true });

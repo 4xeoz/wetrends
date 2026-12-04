@@ -15,7 +15,7 @@ Anam documents Cantonese (`yue`) recognition as beta with its `anam` speech-to-t
 
 ## Run the two turns on the homepage
 
-1. Open `http://127.0.0.1:3000/`. Read the voice notice, select **Start voice guide**, grant microphone permission, and wait for the ready state. Time from Start to ready. If the browser prompts for playback, select **Enable guide audio**. The site's ready message prompts visitors to ask in English. The test operator uses the Cantonese script below.
+1. Review the voice notice under `/privacy/` on the loopback site. Open `http://127.0.0.1:3000/`, select **Talk To Your Guide**, grant microphone permission, and wait for the ready state. Time from selecting the button to ready. If the browser prompts for playback, select **Enable guide audio**. The site's ready message prompts visitors to ask in English. The test operator uses the Cantonese script below.
 2. Ask both questions aloud in the same session, waiting for each response before continuing. Use a Cantonese-speaking listener to judge the reply. The scripted follow-up includes an English technical name to observe how the guide handles that name within Cantonese.
 
    | Turn | Script | Check against the approved Web Design source |

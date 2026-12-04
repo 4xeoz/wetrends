@@ -10,12 +10,23 @@ type SessionFixture = { stopTime?: string; readsAfterStop: number };
 const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
 const listReads = new WeakMap<AvatarAttempt, number>();
 
-export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
+export async function respondAsAnam(request: Request, attempt: AvatarAttempt | null, origin: URL) {
   if (request.headers.get('authorization') !== 'Bearer substitute-only-authorization') {
     return Response.json({}, { status: 401 });
   }
 
   const { pathname, searchParams } = new URL(request.url);
+  if (pathname === '/v1/personas/aaaaaaaa-0000-4000-8000-000000000003/widget' && request.method === 'GET') {
+    return Response.json({
+      widgetConfig: {},
+      persona: {
+        avatarImageUrl: new URL('/images/homepage-avatar-guide.webp', origin).href,
+        avatarVideoUrl: new URL('/videos/website-preview-wetrends.mp4?persona-preview=substitute', origin).href,
+      },
+    });
+  }
+  if (!attempt) return Response.json({}, { status: 404 });
+
   const listFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE;
   const clipboardFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO === 'clipboard';
   const providerId = listFixture === 'delayed-list' || listFixture === 'fuzzy-list'

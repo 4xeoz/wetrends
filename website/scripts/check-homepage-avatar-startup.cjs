@@ -62,6 +62,7 @@ async function withGuide(browser, test) {
         if (input !== sessionPath || options?.method !== 'POST') return fetchRequest(input, options);
         probe.tokenRequests += 1;
         if (probe.token === 'capacity') return new Response(null, { status: 429 });
+        if (probe.token === 'unavailable') return new Response(null, { status: 503 });
         if (probe.token !== 'hold') return fetchRequest(input, options);
         const response = await fetchRequest(input, { method: 'POST' });
         await new Promise((resolve) => { pendingToken = resolve; probe.tokenWaiting = true; });
@@ -113,7 +114,7 @@ async function withGuide(browser, test) {
 
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    await guide.getByRole('button', { name: 'Start voice guide' }).waitFor({ timeout: 20_000 });
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).waitFor({ timeout: 20_000 });
     const consent = page.getByRole('button', { name: 'Decline', exact: true });
     if (await consent.isVisible()) await consent.click();
     await test(page, guide);
@@ -134,7 +135,7 @@ const scenarios = {
   async permission(page, guide) {
     await page.clock.install();
     await page.evaluate(() => { window.avatarStartup.permission = 'hold'; });
-    await guide.getByRole('button', { name: 'Start voice guide' }).evaluate((button) => {
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).evaluate((button) => {
       button.click();
       button.click();
     });
@@ -150,7 +151,7 @@ const scenarios = {
   },
   async timeout(page, guide) {
     await page.evaluate(() => { window.avatarStartup.token = 'hold'; });
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await page.waitForFunction(() => window.avatarStartup.tokenWaiting);
     await expectFallback(guide, 'The voice guide took too long to connect. Try again or use the links below.');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[0].readyState), 'ended');
@@ -164,7 +165,7 @@ const scenarios = {
   },
   async cancelToken(page, guide) {
     await page.evaluate(() => { window.avatarStartup.token = 'hold'; });
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await page.waitForFunction(() => window.avatarStartup.tokenWaiting);
     await guide.getByRole('button', { name: 'Cancel voice guide' }).click();
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[0].readyState), 'ended');
@@ -176,7 +177,7 @@ const scenarios = {
     assert.equal(await page.evaluate(() => window.avatarStartup.connections.length), 0);
   },
   async fallback(page, guide) {
-    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     await page.evaluate(() => { window.avatarStartup.permission = 'deny'; });
     await start.click();
     await expectFallback(guide, 'Microphone access was declined. You can still browse the site or contact us.');
@@ -190,6 +191,11 @@ const scenarios = {
     await expectFallback(guide, 'The voice guide is busy. You can still browse the site or contact us.');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[1].readyState), 'ended');
 
+    await page.evaluate(() => { window.avatarStartup.token = 'unavailable'; });
+    await start.click();
+    await expectFallback(guide, 'Voice conversations are currently unavailable.');
+    assert.equal(await page.evaluate(() => window.avatarStartup.tracks[2].readyState), 'ended');
+
     await page.evaluate(() => {
       window.avatarStartup.token = 'normal';
       window.avatarStartup.connection = 'hold';
@@ -197,11 +203,11 @@ const scenarios = {
     await start.click();
     await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
     await page.evaluate(() => window.avatarStartup.connections[0].disconnect());
-    await expectFallback(guide, 'Voice conversations are currently unavailable.');
-    assert.equal(await page.evaluate(() => window.avatarStartup.tracks[2].readyState), 'ended');
+    await expectFallback(guide, 'The voice guide could not connect. Try again or use the links below.');
+    assert.equal(await page.evaluate(() => window.avatarStartup.tracks[3].readyState), 'ended');
   },
   async closeRetry(page, guide) {
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
     await page.evaluate(() => { window.avatarStartup.closeFailures = ['http', 'transport']; });
     await guide.getByRole('button', { name: 'Close voice guide' }).click();
@@ -223,7 +229,7 @@ const scenarios = {
   },
   async lateConnection(page, guide) {
     await page.evaluate(() => { window.avatarStartup.connection = 'hold'; });
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
     await guide.getByRole('button', { name: 'Cancel voice guide' }).click();
     await expectFallback(guide, 'Voice guide startup cancelled.');
@@ -246,7 +252,7 @@ const scenarios = {
     assert.equal(await page.evaluate(() => window.avatarStartup.tokenRequests), 1);
 
     await page.evaluate(() => { window.avatarStartup.connection = 'ready'; });
-    await guide.getByRole('button', { name: 'Start voice guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
     assert.notEqual(await page.evaluate(() => window.avatarStartup.connections[1].attemptId), attemptId);
   },
@@ -254,7 +260,7 @@ const scenarios = {
 
 async function closeWithList(page, guide, useUnverifiedHint = false) {
   await page.evaluate(() => { window.avatarStartup.connection = 'hold'; });
-  await guide.getByRole('button', { name: 'Start voice guide' }).click();
+  await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
   await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
   if (useUnverifiedHint) await page.evaluate(() => window.avatarStartup.connections[0].reportUnverifiedId());
   await guide.getByRole('button', { name: 'Cancel voice guide' }).click();

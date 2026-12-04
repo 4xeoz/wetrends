@@ -105,7 +105,7 @@ async function main() {
 
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     const ready = guide.getByRole('status').getByText('Ready. Ask a question in English.');
     await start.click();
     await ready.waitFor();

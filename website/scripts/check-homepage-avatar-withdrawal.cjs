@@ -98,7 +98,7 @@ async function main() {
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     const status = guide.getByRole('status');
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
-    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     const ready = status.getByText('Ready. Ask a question in English.');
     const ask = (index, call) => page.evaluate(({ index, call }) => window.withdrawalJourney.sessions[index].ask(call), { index, call });
     const expectClosure = async (index) => {

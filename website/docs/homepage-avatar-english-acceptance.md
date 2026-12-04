@@ -31,7 +31,7 @@ Use the actual homepage on loopback with the controlled substitute and an isolat
 
 For a local test environment without a website database, provide a disposable loopback MongoDB instance through the server process's `DATABASE_URL`. The homepage queries the blog database, and a missing connection string can raise a browser development overlay even when the homepage returns HTTP 200. Before starting the voice test, open the homepage in Chrome and check that the voice button is visible and the page has no Prisma error.
 
-1. **Conversation and ordinary Close.** On the tested loopback origin, read the notice, select **Start voice guide**, grant the mic, and time Start to ready. If needed, choose **Enable guide audio** and record the extra step. A listener must hear and assess these English answers in the same session:
+1. **Conversation and ordinary Close.** Review the voice notice under `/privacy/` on the tested loopback site. On the homepage, select **Talk To Your Guide**, grant microphone permission, and time the interval from selecting the button to ready. If needed, choose **Enable guide audio** and record the extra step. A listener must hear and assess these English answers in the same session:
 
    | Question | Required response and Clipboard |
    | --- | --- |

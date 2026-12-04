@@ -106,17 +106,6 @@
   max-height: 0;
 }
 
-.previewTitle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 2px 4px 12px;
-  font-size: .875rem;
-  font-weight: 650;
-}
-
-.previewTitle svg { color: var(--guide-accent); }
-
 .guideMedia { position: relative; }
 
 .portrait {
@@ -127,7 +116,6 @@
   border-radius: 15px;
   background: #451629;
   object-fit: cover;
-  object-position: center 42%;
 }
 
 .videoSlot {
@@ -160,21 +148,6 @@
 .previewStatus[data-reserve]::before {
   content: attr(data-reserve);
   visibility: hidden;
-}
-
-/* Reserve the wrapped disclosure and action space while the preview offers only site links. */
-.guideActionsHidden { visibility: hidden; }
-
-.guideDisclosure {
-  margin: 8px 3px 0;
-  color: rgb(255 255 255 / 88%);
-  font-size: .875rem;
-}
-
-.guideDisclosure a {
-  color: white;
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 
 .guideControls {

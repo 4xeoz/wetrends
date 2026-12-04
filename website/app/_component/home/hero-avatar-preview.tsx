@@ -1,11 +1,10 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
-import { Sparkles } from 'lucide-react';
 import { useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AvatarClipboard from './avatar-clipboard';
+import AvatarStandbyMedia from './avatar-standby-media';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
 import { useHomepageAvatarPlacement } from './use-homepage-avatar-placement';
 import styles from './hero.module.css';
@@ -13,7 +12,7 @@ import styles from './hero.module.css';
 const clipboardId = 'homepage-avatar-clipboard';
 
 const voiceStatus: Record<HomepageAvatarState, string> = {
-  preview: 'Start a voice conversation in English.',
+  preview: '',
   permission: 'Allow microphone access to continue.',
   connecting: 'Connecting the voice guide…',
   ready: 'Ready. Ask a question in English.',
@@ -21,6 +20,7 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   capacity: 'The voice guide is busy. You can still browse the site or contact us.',
   timeout: 'The voice guide took too long to connect. Try again or use the links below.',
   unavailable: 'Voice conversations are currently unavailable.',
+  'connection-failed': 'The voice guide could not connect. Try again or use the links below.',
   cancelled: 'Voice guide startup cancelled.',
   ended: 'Voice conversation ended.',
   disconnected: 'The voice guide disconnected. Start again or use the links below.',
@@ -41,9 +41,10 @@ export default function HeroAvatarPreview() {
   const starting = guide.state === 'permission' || guide.state === 'connecting';
   const active = starting || guide.state === 'ready';
   const available = guide.availability === 'available';
+  const standby = available && guide.state === 'preview';
   const status = guide.availability === 'checking' ? 'Checking voice availability…' :
     voiceStatus[available || guide.state === 'corpus-changed' ? guide.state : 'unavailable'];
-  const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Start voice guide';
+  const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Talk To Your Guide';
 
   return (
     <div className={styles.guideSlot}>
@@ -52,24 +53,12 @@ export default function HeroAvatarPreview() {
         <section
           ref={surface}
           className={styles.preview}
-          aria-labelledby="homepage-ai-guide-title"
+          aria-label="WeTrends AI guide"
           data-avatar-placement="hero"
           data-avatar-active={active}
         >
-          <h2 id="homepage-ai-guide-title" className={styles.previewTitle}>
-            <Sparkles aria-hidden="true" size={17} />
-            WeTrends AI guide
-          </h2>
           <div className={styles.guideMedia}>
-            <Image
-              src="/images/homepage-avatar-guide.webp"
-              alt=""
-              width={1040}
-              height={694}
-              priority
-              className={styles.portrait}
-              sizes="(min-width: 1472px) 640px, (min-width: 1024px) 45vw, (min-width: 640px) 608px, 90vw"
-            />
+            <AvatarStandbyMedia preview={guide.preview} animated={standby} />
             <div
               className={`${styles.videoSlot} ${guide.state === 'ready' ? styles.videoReady : ''}`}
               ref={guide.videoSlot}
@@ -77,19 +66,13 @@ export default function HeroAvatarPreview() {
             />
           </div>
           <p
-            className={styles.previewStatus}
+            className={standby ? 'sr-only' : styles.previewStatus}
             role="status"
             data-reserve={guide.state === 'preview' ? voiceStatus.unavailable : undefined}
           >
             <span>{status}</span>
           </p>
-          <div className={!available ? styles.guideActionsHidden : undefined}>
-            {!active && (
-              <p className={styles.guideDisclosure}>
-                Anam processes your microphone audio so the AI guide can respond. Recording and transcripts are disabled.{' '}
-                <Link href="/privacy/">Privacy notice</Link>
-              </p>
-            )}
+          {available && (
             <div className={styles.guideControls}>
               <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
                 {actionLabel}
@@ -107,13 +90,15 @@ export default function HeroAvatarPreview() {
                 </button>
               )}
             </div>
-          </div>
+          )}
           <AvatarClipboard id={clipboardId} cards={guide.clipboardOpen ? guide.cards : []} />
-          <ul className={styles.guideLinks}>
-            <li><Link href="/services/">Services</Link></li>
-            <li><Link href="/case-studies/">Case studies</Link></li>
-            <li><Link href="/#contact">Contact us</Link></li>
-          </ul>
+          {!standby && (
+            <ul className={styles.guideLinks}>
+              <li><Link href="/services/">Services</Link></li>
+              <li><Link href="/case-studies/">Case studies</Link></li>
+              <li><Link href="/#contact">Contact us</Link></li>
+            </ul>
+          )}
         </section>
       </div>
     </div>

@@ -101,7 +101,7 @@ async function mobileEnquiry(browser) {
     await page.goto(`${origin}/#contact`);
     await expectEnquiryHeading(page);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    const start = guide.getByRole('button', { name: 'Start voice guide' });
+    const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     await start.waitFor();
     const initial = await guide.boundingBox();
     assert.ok(initial.y > 0 && initial.y + initial.height > 814 && initial.y + initial.height < 844,
