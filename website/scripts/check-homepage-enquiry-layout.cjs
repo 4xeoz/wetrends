@@ -25,6 +25,11 @@ async function openContact(browser, viewport) {
   assert.ok(headingBox.y >= 0 && headingBox.y + headingBox.height <= viewport.height,
     'A direct link should show the contact heading');
   assert.equal(new URL(page.url()).hash, '#contact');
+  if (releaseDisabled) {
+    const notice = page.getByRole('complementary', { name: 'Analytics preference' });
+    await notice.getByRole('button', { name: 'Decline' }).click();
+    await page.getByRole('button', { name: 'Privacy choices' }).waitFor();
+  }
   return { page, contact, headingBox, card };
 }
 
