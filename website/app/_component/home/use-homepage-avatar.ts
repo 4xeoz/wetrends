@@ -105,6 +105,7 @@ type Attempt = {
   sessionId?: string;
   closeNotice?: CloseNotice;
   ready: boolean;
+  videoFrameCallback?: number;
   idle: ReturnType<typeof createAvatarIdleMonitor>;
   connectionTimer?: number;
   corpusTimer?: number;
@@ -216,6 +217,9 @@ function releaseAttempt(attempt: Attempt) {
   attempt.abort.abort();
   attempt.toolRequest?.abort();
   if (attempt.microphone) stopMicrophone(attempt.microphone);
+  if (attempt.videoFrameCallback !== undefined) {
+    attempt.video.cancelVideoFrameCallback(attempt.videoFrameCallback);
+  }
   attempt.video.pause();
   attempt.video.srcObject = null;
   attempt.video.remove();
@@ -237,6 +241,7 @@ export function useHomepageAvatar(
   const [preview, setPreview] = useState<AvatarPreview>();
   const available = typeof availability === 'number';
   const [state, setState] = useState<HomepageAvatarState>('preview');
+  const [hasLiveFrame, setHasLiveFrame] = useState(false);
   const [canResumeAudio, setCanResumeAudio] = useState(false);
   const [clipboard, setClipboard] = useState(emptyClipboard);
   const [caption, setCaption] = useState<Caption | null>(null);
@@ -266,6 +271,7 @@ export function useHomepageAvatar(
       setDraft('');
       setTextSendStatus(null);
       setCanResumeAudio(false);
+      setHasLiveFrame(false);
       setState(result);
     }
   }, []);
@@ -487,6 +493,15 @@ export function useHomepageAvatar(
           attempt.idle.ready();
           setCanResumeAudio(false);
           setState('ready');
+
+          const showLiveFrame = () => { if (isCurrent()) setHasLiveFrame(true); };
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+            showLiveFrame();
+          } else if (typeof video.requestVideoFrameCallback === 'function') {
+            attempt.videoFrameCallback = video.requestVideoFrameCallback(showLiveFrame);
+          } else {
+            video.addEventListener('loadeddata', showLiveFrame, { once: true, signal: attempt.abort.signal });
+          }
         },
         onClosed() {
           if (isCurrent()) finish(attempt.ready ? 'disconnected' : 'connection-failed');
@@ -684,6 +699,7 @@ export function useHomepageAvatar(
     availability: available ? 'available' : availability,
     preview,
     state,
+    hasLiveFrame,
     canResumeAudio,
     caption,
     draft,

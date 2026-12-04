@@ -5,8 +5,8 @@ const origin = process.env.HOMEPAGE_AVATAR_TEST_ORIGIN;
 assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 const sessionPath = '/api/homepage-avatar/session/';
 
-async function withGuide(browser, test) {
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+async function withGuide(browser, test, { viewport, motion = 'reduce', keepConsent = false, early = false } = {}) {
+  const page = await browser.newPage({ viewport, reducedMotion: motion });
   let providerRequests = 0;
   try {
     await page.route('**/*', (route) => {
@@ -72,6 +72,8 @@ async function withGuide(browser, test) {
       window.__wetrendsAvatarSubstitute = (callbacks, { attemptId }) => {
         let sessionId = null;
         let settleConnection;
+        let player;
+        let videoStream;
         const connection = {
           attemptId,
           stops: 0,
@@ -88,6 +90,16 @@ async function withGuide(browser, test) {
           disconnect() {
             callbacks.onClosed();
           },
+          showFrame() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 160;
+            canvas.height = 200;
+            const drawing = canvas.getContext('2d');
+            drawing.fillStyle = '#238940';
+            drawing.fillRect(0, 0, canvas.width, canvas.height);
+            videoStream = canvas.captureStream(1);
+            player.srcObject = videoStream;
+          },
           async lateTool() {
             callbacks.onUserTurn('late-turn');
             return callbacks.findPublicResources({
@@ -98,7 +110,8 @@ async function withGuide(browser, test) {
           },
         };
         return {
-          async start() {
+          async start(video) {
+            player = video;
             probe.connections.push(connection);
             if (probe.connection === 'hold') {
               await new Promise((resolve) => { settleConnection = resolve; });
@@ -107,16 +120,25 @@ async function withGuide(browser, test) {
             }
           },
           getSessionId() { return sessionId; },
-          async stop() { connection.stops += 1; sessionId = null; },
+          async stop() {
+            connection.stops += 1;
+            sessionId = null;
+            videoStream?.getTracks().forEach((track) => track.stop());
+          },
         };
       };
     }, { sessionPath });
 
-    await page.goto(origin);
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    await guide.getByRole('button', { name: 'Talk To Your Guide' }).waitFor({ timeout: 20_000 });
+    if (early) {
+      await page.getByRole('button', { name: 'Talk To Your Guide', includeHidden: true })
+        .waitFor({ state: 'attached', timeout: 20_000 });
+    } else {
+      await guide.getByRole('button', { name: 'Talk To Your Guide' }).waitFor({ timeout: 20_000 });
+    }
     const consent = page.getByRole('button', { name: 'Decline', exact: true });
-    if (await consent.isVisible()) await consent.click();
+    if (!keepConsent && await consent.isVisible()) await consent.click();
     await test(page, guide);
     assert.equal(providerRequests, 0);
   } finally {
@@ -124,13 +146,106 @@ async function withGuide(browser, test) {
   }
 }
 
+async function expectGuideVisible(guide, context) {
+  const frames = await guide.evaluate((element) => new Promise((resolve) => {
+    const frames = [];
+    function sample() {
+      const { opacity, visibility } = getComputedStyle(element);
+      frames.push([opacity, visibility]);
+      if (frames.length === 4) resolve(frames);
+      else requestAnimationFrame(sample);
+    }
+    sample();
+  }));
+  assert.ok(frames.every(([opacity, visibility]) => opacity === '1' && visibility === 'visible'),
+    `${context}: Avatar should stay visible across consecutive frames. Got ${JSON.stringify(frames)}`);
+}
+
+async function holdMicrophone(page) {
+  assert.equal(await page.evaluate(() => window.avatarStartup.tracks.length), 0,
+    'The microphone is untouched before a visitor starts the guide');
+  await page.evaluate(() => { window.avatarStartup.permission = 'hold'; });
+}
+
+async function expectWaitingForMicrophone(guide) {
+  await guide.getByRole('status').getByText('Allow microphone access to continue.').waitFor();
+  await guide.getByRole('button', { name: 'Cancel voice guide' }).waitFor();
+}
+
+async function expectFocusContinuity(browser, width) {
+  const viewport = { width, height: 900 };
+  for (const consentChoice of ['Allow analytics', 'Decline']) {
+    await withGuide(browser, async (page, guide) => {
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#homepage-avatar-guide')).opacity === '1');
+      await holdMicrophone(page);
+      await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+      await expectWaitingForMicrophone(guide);
+      await page.keyboard.press('Tab');
+      await expectGuideVisible(guide, `${width}px, Tab during microphone permission`);
+      await guide.getByRole('button', { name: 'Cancel voice guide' }).focus();
+      await page.getByRole('heading', { level: 1 }).click();
+      await expectGuideVisible(guide, `${width}px, outside click during microphone permission`);
+      await guide.getByRole('button', { name: 'Cancel voice guide' }).focus();
+      await page.getByRole('button', { name: consentChoice, exact: true }).click();
+      await expectGuideVisible(guide, `${width}px, ${consentChoice} during microphone permission`);
+      assert.equal(await page.evaluate(() => window.avatarStartup.tracks.length), 1);
+    }, { viewport, motion: 'no-preference', keepConsent: true });
+  }
+
+  await withGuide(browser, async (page, guide) => {
+    await holdMicrophone(page);
+    const start = page.getByRole('button', { name: 'Talk To Your Guide', includeHidden: true });
+    assert.equal(await start.evaluate((button) => getComputedStyle(button.closest('section')).opacity), '0',
+      `${width}px: keyboard test starts before the Avatar intro completes`);
+    const focused = () => start.evaluate((button) => document.activeElement === button);
+    for (let step = 0; step < 25 && !(await focused()); step++) await page.keyboard.press('Tab');
+    assert.ok(await focused(), `${width}px: Tab can reach the Avatar before its intro completes`);
+    await expectGuideVisible(guide, `${width}px, early keyboard focus`);
+    await page.keyboard.press('Enter');
+    await expectWaitingForMicrophone(guide);
+    await page.keyboard.press('Tab');
+    await expectGuideVisible(guide, `${width}px, Tab after early keyboard start`);
+  }, { viewport, motion: 'no-preference', keepConsent: true, early: true });
+}
+
 async function expectFallback(guide, message, action = 'Talk To Your Guide') {
   await guide.getByRole('status').getByText(message, { exact: true }).waitFor({ timeout: 4_000 });
+  await expectGuideVisible(guide, message);
   assert.equal(await guide.getByRole('link').count(), 0);
   assert.deepEqual(await guide.getByRole('button').allTextContents(), [action]);
 }
 
 const scenarios = {
+  async firstFrame(page, guide) {
+    const portrait = guide.locator('img:visible');
+    await portrait.evaluate((image) => image.decode());
+    await page.evaluate(() => { window.avatarStartup.connection = 'hold'; });
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+    await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
+
+    const video = guide.locator('video');
+    const videoOpacity = () => video.evaluate((element) => getComputedStyle(element.parentElement).opacity);
+    await guide.getByRole('status').getByText('Connecting the voice guide…').waitFor();
+    await guide.getByRole('button', { name: 'Cancel voice guide' }).waitFor();
+    assert.equal(await videoOpacity(), '0', 'The standby portrait remains during connection');
+    await expectGuideVisible(guide, 'Delayed provider connection');
+
+    await page.evaluate(() => window.avatarStartup.connections[0].connect());
+    await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
+    await expectGuideVisible(guide, 'Delayed first live frame');
+    assert.equal(await videoOpacity(), '0', 'Provider readiness does not cover the standby portrait with empty video');
+    await page.evaluate(() => window.avatarStartup.connections[0].showFrame());
+    await page.waitForFunction(() => {
+      const video = document.querySelector('#homepage-avatar-guide video');
+      return video?.videoWidth > 0 && getComputedStyle(video.parentElement).opacity === '1';
+    });
+    await expectGuideVisible(guide, 'After the first live frame');
+
+    await guide.getByRole('button', { name: 'Close voice guide' }).click();
+    await expectFallback(guide, 'Voice conversation ended.');
+    assert.equal(await video.count(), 0);
+    assert.equal(await portrait.count(), 1);
+  },
   async permission(page, guide) {
     await page.clock.install();
     await page.evaluate(() => { window.avatarStartup.permission = 'hold'; });
@@ -314,8 +429,14 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
     const selected = process.argv.slice(2);
+    const focusWidths = { desktopFocus: 1440, narrowFocus: 390 };
     const cases = { ...scenarios, ...listScenarios };
-    for (const name of selected.length ? selected : Object.keys(scenarios)) {
+    for (const name of selected.length ? selected : [...Object.keys(focusWidths), ...Object.keys(scenarios)]) {
+      if (name in focusWidths) {
+        await expectFocusContinuity(browser, focusWidths[name]);
+        console.log(`PASS ${name}`);
+        continue;
+      }
       const test = cases[name];
       assert.equal(typeof test, 'function', `Unknown startup scenario: ${name}`);
       await withGuide(browser, test);
