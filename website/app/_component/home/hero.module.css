@@ -328,4 +328,8 @@
   .guideSlot, .preview:not([data-avatar-travelled], :focus-within) {
     animation: none;
   }
+
+  .preview, .guideMedia, .guideReveal, .contactSlot {
+    transition-property: none;
+  }
 }
