@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, type RefObject } from 'react';
-import { analyticsChoiceSelector } from './homepage-enquiry-entry';
+import { analyticsFocusSelector } from './homepage-enquiry-entry';
 
 export function useHomepageEnquiryEntry(sectionRef: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
@@ -20,7 +20,7 @@ export function useHomepageEnquiryEntry(sectionRef: RefObject<HTMLElement | null
         if (!entry.pending || !section.getClientRects().length) return;
         entry.finish();
         const focused = document.activeElement;
-        if (entry.url === window.location.href && (focused === document.body || focused?.closest(analyticsChoiceSelector)) &&
+        if (entry.url === window.location.href && (focused === document.body || focused?.closest(analyticsFocusSelector)) &&
           Math.abs(section.getBoundingClientRect().top) > 1) {
           section.scrollIntoView({ behavior: 'instant', block: 'start' });
         }
