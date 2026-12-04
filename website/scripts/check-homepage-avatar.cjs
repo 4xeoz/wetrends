@@ -34,6 +34,13 @@ async function main() {
       await page.reload();
       await page.getByRole('button', { name: 'Privacy choices' }).waitFor();
       assert.equal(await notice.count(), 0);
+      await hero.getByRole('link', { name: 'Start Your Project' }).click();
+      await page.waitForURL(`${origin}/#contact`);
+      const contact = page.locator('#contact');
+      await contact.getByText('Step 1 of 4').waitFor();
+      await contact.getByPlaceholder('John Smith').fill('Local Browser Check');
+      await contact.getByRole('button', { name: 'Continue' }).click();
+      await contact.getByText('Step 2 of 4').waitFor();
       assert.equal(avatarRequests, 0);
       assert.equal(providerRequests, 0);
 
@@ -44,7 +51,7 @@ async function main() {
       assert.equal(start.status(), 503);
       await page.goto(`${origin}/privacy/`);
       assert.equal(await page.getByRole('heading', { name: 'Homepage AI voice guide' }).count(), 0);
-      console.log('PASS release disabled keeps the original homepage and analytics and blocks voice sessions');
+      console.log('PASS release disabled keeps the original homepage, analytics and enquiry form and blocks voice sessions');
       return;
     }
 

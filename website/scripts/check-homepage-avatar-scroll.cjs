@@ -56,8 +56,12 @@ async function dragScrollbarToTop(page) {
     };
   });
   await page.mouse.move(x, thumbTop + thumbHeight / 2);
+  await settleScroll(page);
   await page.mouse.down();
-  await page.mouse.move(x, 0);
+  await settleScroll(page);
+  // Let Chrome process the native drag before releasing the thumb.
+  await page.mouse.move(x, 0, { steps: 20 });
+  await page.waitForFunction(() => scrollY === 0, null, { timeout: 5_000 });
   await page.mouse.up();
   await settleScroll(page);
   assert.equal(await page.evaluate(() => scrollY), 0, 'Dragging the scrollbar back to the top returns to the Hero');
@@ -477,6 +481,49 @@ async function liveDockPreservesForm(browser) {
   console.log('PASS mobile connection and live playback dock through one session while the enquiry keeps its step, input and focus');
 }
 
+async function enquiryDoesNotRenewVoiceIdleDeadline(browser) {
+  const { page, guide, start, requests } = await openHomepage(browser, {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  await page.clock.install();
+  await start.click();
+  const ready = guide.getByRole('status').getByText('Ready. Ask a question in English.');
+  await ready.waitFor();
+  const readyAt = await page.evaluate(() => Date.now());
+
+  await page.clock.fastForward(35_000);
+  await scrollToServices(page);
+  await expectCorner(guide, guide.getByRole('button', { name: 'Close voice guide' }));
+  const step = page.getByText('Step 1 of 4');
+  await scrollIntoForm(page, step);
+  await expectDocked(guide, step);
+  const name = page.getByPlaceholder('John Smith');
+  await name.click();
+  await page.keyboard.type('Local Browser Check');
+  assert.equal(await name.inputValue(), 'Local Browser Check');
+
+  const elapsed = await page.evaluate((startTime) => Date.now() - startTime, readyAt);
+  assert.ok(elapsed < 58_000, 'Scroll and type before the original idle deadline');
+  await page.clock.fastForward(58_000 - elapsed);
+  assert.equal(await ready.isVisible(), true, 'The silent call is still ready just before the 60-second deadline');
+
+  const idle = guide.getByRole('status').getByText('The voice conversation ended after a period of silence.', { exact: false });
+  const [closeNotice] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.url() === origin + sessionPath && response.request().method() === 'DELETE', { timeout: 5_000 }),
+    idle.waitFor({ timeout: 5_000 }),
+    page.clock.fastForward(3_000),
+  ]);
+  assert.equal(closeNotice.status(), 202);
+  assert.equal(await page.evaluate(() => window.avatarScroll.microphoneTracks[0].readyState), 'ended');
+  assert.equal(await name.inputValue(), 'Local Browser Check');
+  assert.equal(requests.start.length, 1);
+  const { attemptId } = await (await requests.start[0].response()).json();
+  assert.deepEqual(requests.close.map((request) => request.postDataJSON()), [{ attemptId, sessionId: attemptId }]);
+  await page.close();
+  console.log('PASS scrolling and typing in the enquiry preserve the 60-second voice idle deadline and the form value');
+}
+
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
@@ -497,6 +544,7 @@ async function main() {
     }
     await idleDocksAboveSteps(browser);
     await liveDockPreservesForm(browser);
+    await enquiryDoesNotRenewVoiceIdleDeadline(browser);
   } finally {
     await browser.close();
   }
