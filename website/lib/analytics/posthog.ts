@@ -2,12 +2,27 @@ import posthog from "posthog-js";
 import type { AnalyticsEventName, AnalyticsEventProperties } from "./events";
 
 const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || "unknown-site";
-let lastPageviewUrl = "";
+export const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
+const postHogEventConsent = new WeakMap<object, number>();
+let analyticsEnabled = false;
+let consentRevision = 0;
+let lastPostHogPageview = "";
+let lastGooglePageview = "";
+let googleTagReady = false;
+let googleTagConfigured = false;
+
+export function isPrivateClientPath(pathname: string) {
+  return /^\/(?:recover|pay|book)(?:\/|$)/.test(pathname);
+}
+
+function canCapture() {
+  return typeof window !== "undefined" && analyticsEnabled && !isPrivateClientPath(window.location.pathname);
+}
 
 function isPrivateClientUrl(url: string) {
   try {
     const pathname = new URL(url).pathname;
-    return pathname.startsWith('/recover/') || pathname.startsWith('/pay/') || pathname.startsWith('/book/');
+    return isPrivateClientPath(pathname);
   } catch { return false; }
 }
 
@@ -18,23 +33,56 @@ declare global {
   }
 }
 
-/**
- * Initializes PostHog once, client-side only. Safe to call multiple times —
- * posthog-js no-ops if already loaded.
- */
-export function initPostHog() {
-  if (typeof window === "undefined") return;
+function guardPostHogTransport() {
+  // PostHog opt-out gates new captures. Its native batch and retry queues can
+  // still reach this transport after opt-out, including during pagehide.
+  const send = posthog._send_request.bind(posthog);
+  posthog._send_request = (request) => {
+    if (!canCapture()) return;
+    const revision = consentRevision;
+    const callback = request.callback;
+    if (request.timestampMode === "capture-body" && request.data) {
+      const batch = Array.isArray(request.data);
+      const events = (Array.isArray(request.data) ? request.data : [request.data])
+        .filter((event) => postHogEventConsent.get(event) === revision);
+      if (!events.length) return;
+      request = { ...request, data: batch ? events : events[0] };
+    }
+    send({
+      ...request,
+      callback: callback && ((response) => {
+        if (canCapture() && revision === consentRevision) callback(response);
+      }),
+    });
+  };
+}
 
+function startPostHog() {
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   if (!apiKey) return;
 
-  if (posthog.__loaded) return;
+  if (posthog.__loaded) {
+    if (posthog.has_opted_out_capturing()) {
+      posthog.opt_in_capturing({ captureEventName: false });
+      posthog.register({ site: SITE_NAME });
+    }
+    return;
+  }
 
+  guardPostHogTransport();
   posthog.init(apiKey, {
     // First-party proxy path (see next.config.ts rewrites) so ad blockers
     // that target posthog.com / *.i.posthog.com don't drop the requests.
     api_host: "/ingest",
     ui_host: process.env.NEXT_PUBLIC_POSTHOG_UI_HOST || "https://us.posthog.com",
+
+    opt_out_persistence_by_default: true,
+    consent_persistence_name: "wetrends_posthog_consent",
+    // Keep native sends behind the transport gate. Compression can defer a
+    // request until after that gate has closed.
+    disable_compression: true,
+    // The client does not use optional PostHog modules loaded via script tags.
+    disable_external_dependency_loading: true,
 
     // App Router does full client-side route transitions without a real
     // page load, so we capture pageviews manually on route change instead.
@@ -69,7 +117,8 @@ export function initPostHog() {
 
     // Signed recovery links grant access; never export them to analytics.
     before_send: (event) => {
-      if (isPrivateClientUrl(window.location.href) || isPrivateClientUrl(String(event?.properties?.$current_url || ''))) return null;
+      if (!event || !canCapture() || isPrivateClientUrl(String(event.properties?.$current_url || ''))) return null;
+      postHogEventConsent.set(event, consentRevision);
       if (event?.properties) {
         for (const key of ['$referrer', '$initial_referrer', '$initial_current_url']) {
           if (isPrivateClientUrl(String(event.properties[key] || ''))) event.properties[key] = '[private client link]';
@@ -88,31 +137,83 @@ export function initPostHog() {
       // can report on multiple client sites, filterable by `site`.
       ph.register({ site: SITE_NAME });
 
-      if (process.env.NODE_ENV !== "production") {
-        ph.debug();
-      }
     },
   });
 }
 
+function configureGoogleTag() {
+  if (!GA_MEASUREMENT_ID || !googleTagReady || !canCapture() || googleTagConfigured) return;
+  googleTagConfigured = true;
+  window.gtag = (...args: unknown[]) => window.dataLayer?.push(args);
+  window.gtag("js", new Date());
+  window.gtag("config", GA_MEASUREMENT_ID, { anonymize_ip: true, send_page_view: false });
+}
+
+export function setAnalyticsEnabled(enabled: boolean) {
+  if (enabled === analyticsEnabled) return;
+  analyticsEnabled = enabled;
+  consentRevision += 1;
+  if (!enabled) {
+    lastPostHogPageview = "";
+    lastGooglePageview = "";
+    return;
+  }
+
+  if (GA_MEASUREMENT_ID) {
+    // gtag.js reads this flag before native transport and cookie writes. Read
+    // the live path as well as consent so SDK history listeners cannot beat a
+    // React effect to a private route.
+    Object.defineProperty(window, `ga-disable-${GA_MEASUREMENT_ID}`, {
+      configurable: true,
+      get: () => !canCapture(),
+    });
+    window.dataLayer ??= [];
+    configureGoogleTag();
+  }
+  startPostHog();
+}
+
+export function withdrawAnalytics() {
+  setAnalyticsEnabled(false);
+  if (posthog.__loaded && !posthog.has_opted_out_capturing()) {
+    posthog.opt_out_capturing();
+    // Reset in-memory identity while persistence is disabled. The SDK reset
+    // clears its consent marker, so reapply opt-out before returning.
+    posthog.reset(true);
+    posthog.opt_out_capturing();
+  }
+}
+
+export function onGoogleTagReady() {
+  googleTagReady = true;
+  configureGoogleTag();
+  if (canCapture()) captureGooglePageview(window.location.href.split("#")[0]);
+}
+
 export function trackEvent(name: AnalyticsEventName, properties?: AnalyticsEventProperties) {
-  if (typeof window === "undefined") return;
+  if (!canCapture()) return;
   if (posthog.__loaded) posthog.capture(name, properties);
-  window.gtag?.("event", name, properties ?? {});
+  if (googleTagConfigured) window.gtag?.("event", name, properties ?? {});
+}
+
+function captureGooglePageview(url: string) {
+  const pathname = new URL(url).pathname;
+  if (!googleTagConfigured || url === lastGooglePageview || /^\/(?:me|sign-in)/.test(pathname)) return;
+  lastGooglePageview = url;
+  window.gtag?.("event", "page_view", { page_location: url, page_path: pathname });
 }
 
 export function capturePageview(url: string) {
-  if (typeof window === "undefined" || isPrivateClientUrl(url) || url === lastPageviewUrl) return;
-  lastPageviewUrl = url;
-  if (posthog.__loaded) posthog.capture("$pageview", { $current_url: url });
-  window.gtag?.("event", "page_view", {
-    page_location: url,
-    page_path: new URL(url).pathname,
-  });
+  if (!canCapture() || isPrivateClientUrl(url)) return;
+  if (posthog.__loaded && url !== lastPostHogPageview) {
+    lastPostHogPageview = url;
+    posthog.capture("$pageview", { $current_url: url });
+  }
+  captureGooglePageview(url);
 }
 
 export function identifyUser(distinctId: string, properties?: AnalyticsEventProperties) {
-  if (typeof window === "undefined" || !posthog.__loaded) return;
+  if (!canCapture() || !posthog.__loaded) return;
   posthog.identify(distinctId, properties);
 }
 

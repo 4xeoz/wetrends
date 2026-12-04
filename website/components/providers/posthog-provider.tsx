@@ -2,9 +2,11 @@
 
 import Script from "next/script";
 import Link from "next/link";
-import { Suspense, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { capturePageview, initPostHog } from "@/lib/analytics/posthog";
+import {
+  capturePageview, GA_MEASUREMENT_ID, isPrivateClientPath, onGoogleTagReady, setAnalyticsEnabled, withdrawAnalytics,
+} from "@/lib/analytics/posthog";
 
 /**
  * Routes that are us, not visitors. The admin dashboard and the sign-in page
@@ -38,7 +40,7 @@ export function HomepageAnalyticsNotice() {
 function clearAnalyticsIdentifiers() {
   if (typeof window === "undefined") return;
 
-  const isAnalyticsKey = (value: string) => /^(?:_ga|_gid|_gat|ph_|posthog)/i.test(value);
+  const isAnalyticsKey = (value: string) => /^(?:_ga(?:_|$)|_gac_|_gid$|_gat(?:_|$)|ph_|__ph_opt_in_out_|posthog)/i.test(value);
   for (const storage of [window.localStorage, window.sessionStorage]) {
     for (let index = storage.length - 1; index >= 0; index -= 1) {
       const key = storage.key(index);
@@ -77,7 +79,10 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
 }
 
 function chooseConsent(next: Exclude<AnalyticsConsent, null>) {
-  if (next === "denied") clearAnalyticsIdentifiers();
+  if (next === "denied") {
+    withdrawAnalytics();
+    clearAnalyticsIdentifiers();
+  }
   window.localStorage.setItem(CONSENT_KEY, next);
   window.dispatchEvent(new Event(CONSENT_KEY));
 }
@@ -114,55 +119,102 @@ function AnalyticsNotice({ inline = false }: { inline?: boolean }) {
   );
 }
 
-function AnalyticsControls({ inlineHomepageNotice }: { inlineHomepageNotice: boolean }) {
-  const pathname = usePathname();
-  const showInlineNotice = inlineHomepageNotice && pathname === '/';
-  const privateClientPage = pathname?.startsWith('/recover/') || pathname?.startsWith('/pay/') || pathname?.startsWith('/book/');
-  const consent = useAnalyticsConsent();
-  const gaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
+function AnalyticsPreferenceDialog({ consent }: { consent: Exclude<AnalyticsConsent, null> }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const decline = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (consent !== "granted" || privateClientPage) return;
-    initPostHog();
+  function open() {
+    dialog.current?.showModal();
+    decline.current?.focus({ preventScroll: true });
+  }
 
-    if (gaId) {
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = (...args: unknown[]) => window.dataLayer?.push(args);
-      window.gtag("js", new Date());
-      window.gtag("config", gaId, {
-        anonymize_ip: true,
-        send_page_view: false,
-      });
-    }
-
-    capturePageview(window.location.href);
-  }, [consent, gaId, privateClientPage]);
+  function choose(next: Exclude<AnalyticsConsent, null>) {
+    chooseConsent(next);
+    dialog.current?.close();
+  }
 
   return (
     <>
-      {consent === "granted" && gaId && !privateClientPage && (
+      <button
+        ref={trigger}
+        id="analytics-privacy-choices"
+        data-analytics-focus-return
+        type="button"
+        aria-haspopup="dialog"
+        onClick={open}
+        className="fixed bottom-3 left-3 z-[90] rounded-full border border-black/10 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-black/55 shadow-sm backdrop-blur hover:text-black"
+      >
+        Privacy choices
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="analytics-preference-title"
+        onClose={() => trigger.current?.focus({ preventScroll: true })}
+        className="fixed m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl backdrop:bg-black/50 sm:p-6"
+      >
+        <h2 id="analytics-preference-title" className="text-lg font-semibold">Privacy choices</h2>
+        <p className="mt-2 text-sm leading-relaxed text-white/75">
+          Optional analytics are {consent === "granted" ? "allowed" : "off"}.{' '}
+          <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/" onClick={() => dialog.current?.close()}>
+            Privacy &amp; cookies
+          </Link>
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            ref={decline}
+            type="button"
+            onClick={() => choose("denied")}
+            className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10"
+          >
+            Decline
+          </button>
+          <button
+            type="button"
+            onClick={() => choose("granted")}
+            className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold hover:bg-[#A3244A]"
+          >
+            Allow analytics
+          </button>
+          <button
+            type="button"
+            onClick={() => dialog.current?.close()}
+            className="rounded-full px-4 py-2 text-sm font-semibold text-white/75 hover:bg-white/10 hover:text-white"
+          >
+            Close
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+function AnalyticsControls({ inlineHomepageNotice }: { inlineHomepageNotice: boolean }) {
+  const pathname = usePathname();
+  const showInlineNotice = inlineHomepageNotice && pathname === '/';
+  const privateClientPage = isPrivateClientPath(pathname ?? "");
+  const consent = useAnalyticsConsent();
+  const enabled = consent === "granted" && !privateClientPage;
+
+  useLayoutEffect(() => {
+    setAnalyticsEnabled(enabled);
+  }, [enabled]);
+
+  return (
+    <>
+      {enabled && GA_MEASUREMENT_ID && (
         <Script
           id="wetrends-ga4"
-          src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`}
+          src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA_MEASUREMENT_ID)}`}
           strategy="afterInteractive"
+          onReady={onGoogleTagReady}
         />
       )}
       <Suspense fallback={null}>
-        <PageviewTracker enabled={consent === "granted" && !privateClientPage} />
+        <PageviewTracker enabled={enabled} />
       </Suspense>
       {!showInlineNotice && consent === null && !privateClientPage && <AnalyticsNotice />}
-      {consent && !privateClientPage && (
-        <button
-          type="button"
-          onClick={() => {
-            window.localStorage.removeItem(CONSENT_KEY);
-            window.location.reload();
-          }}
-          className="fixed bottom-3 left-3 z-[90] rounded-full border border-black/10 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-black/55 shadow-sm backdrop-blur hover:text-black"
-        >
-          Privacy choices
-        </button>
-      )}
+      {consent && !privateClientPage && <AnalyticsPreferenceDialog consent={consent} />}
     </>
   );
 }
