@@ -1,18 +1,12 @@
-import 'server-only';
-
-import { createHash } from 'node:crypto';
-import { servicesData } from '@/lib/services-data';
+import { servicesData } from '../services-data';
+import { projectPublicSource } from './source-projection';
 
 const service = servicesData['web-design'];
-const facts = service.description;
 
-export const initialResource = {
+export const initialResource = projectPublicSource({
   id: 'service:web-design',
-  pathname: '/services/web-design/',
-  facts,
-  revision: createHash('sha256').update(facts).digest('hex'),
-};
-
-export function isInitialResourceQuery(query: string) {
-  return /\b(web design|web development|custom websites?|e-commerce|next\.js)\b/i.test(query);
-}
+  heading: service.title,
+  facts: service.description,
+  matchesQuery: (query) => !/\b(admissions?|case stud(?:y|ies)|examples?|portfolio)\b/i.test(query) &&
+    /\b(web design|web development|custom websites?|e-commerce|next\.js)\b/i.test(query),
+});

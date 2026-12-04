@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
   AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS, UUID_PATTERN,
-  type AvatarSession,
+  type AvatarSession, type ResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
 
 const CONNECTION_TIMEOUT_MS = 15_000;
@@ -73,6 +73,7 @@ export function useHomepageAvatar() {
   const [available, setAvailable] = useState(false);
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
+  const [cards, setCards] = useState<ResourceCard[]>([]);
   const videoSlot = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt | null>(null);
 
@@ -82,6 +83,7 @@ export function useHomepageAvatar() {
     active.current = null;
     releaseAttempt(attempt);
     if (result) {
+      setCards([]);
       setCanResumeAudio(false);
       setState(result);
     }
@@ -195,6 +197,7 @@ export function useHomepageAvatar() {
             attempt.turnId = id;
           }
           attempt.toolRequest?.abort();
+          setCards([]);
         },
         async findPublicResources(call) {
           if (!isCurrent() || !attempt.ready || !attempt.turnId || call.correlationId !== attempt.turnId ||
@@ -203,6 +206,7 @@ export function useHomepageAvatar() {
           }
           attempt.toolCalls.add(call.toolCallId);
           attempt.toolRequest?.abort();
+          setCards([]);
           const controller = new AbortController();
           attempt.toolRequest = controller;
 
@@ -213,9 +217,15 @@ export function useHomepageAvatar() {
               body: JSON.stringify({ ...call, attemptId: attempt.attemptId }),
               signal: controller.signal,
             });
-            const result = resources.ok ? await resources.json() : null;
+            const result = resources.ok ? await resources.json() as ResourceResolution & {
+              sessionId: string;
+              toolCallId: string;
+              correlationId: string;
+            } : null;
             if (isCurrent() && !controller.signal.aborted && attempt.turnId === call.correlationId &&
-              typeof result?.facts === 'string') {
+              result?.sessionId === call.sessionId && result.toolCallId === call.toolCallId &&
+              result.correlationId === call.correlationId && typeof result.facts === 'string') {
+              setCards(result.cards);
               return result.facts;
             }
           } catch {
@@ -247,6 +257,7 @@ export function useHomepageAvatar() {
     available,
     state,
     canResumeAudio,
+    cards,
     videoSlot,
     start,
     close: () => finish('ended'),

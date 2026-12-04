@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
+import AvatarClipboard from './avatar-clipboard';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
 import styles from './hero.module.css';
 
@@ -63,6 +64,7 @@ export default function HeroAvatarPreview() {
           </div>
         </>
       )}
+      <AvatarClipboard cards={guide.cards} />
       <ul className={styles.guideLinks}>
         <li><Link href="/services/">Services</Link></li>
         <li><Link href="/case-studies/">Case studies</Link></li>
