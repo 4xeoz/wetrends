@@ -102,7 +102,11 @@ async function checkClose(config: AvatarProviderConfig, attempt: AvatarAttempt, 
   return result;
 }
 
-export function reconcileAvatarClose(config: AvatarProviderConfig, attempt: AvatarAttempt, hint?: string) {
+export function reconcileAvatarClose(
+  config: AvatarProviderConfig,
+  attempt: AvatarAttempt,
+  hint?: string,
+): Promise<CloseResult> {
   let check = checks.get(attempt);
   if (!check) {
     check = {};
