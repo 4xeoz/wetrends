@@ -22,6 +22,20 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Homepage AI guide
+
+The homepage shows the static preview and normal site links with the voice guide disabled by default. To exercise the same homepage with the controlled Anam substitute, bind the server to loopback and use the matching origin.
+
+```bash
+HOMEPAGE_AVATAR_MODE=substitute HOMEPAGE_AVATAR_ORIGIN=http://127.0.0.1:3000 yarn dev --hostname 127.0.0.1 --port 3000
+```
+
+In another terminal, run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 yarn check:homepage-avatar`. This uses Playwright Chromium. Install it with `yarn playwright install chromium` or set `HOMEPAGE_AVATAR_TEST_CHROME` to a local Chrome executable. The substitute uses synthetic tokens and local provider responses. Run the check with `--disabled` against a server started with the voice mode unset to check the normal site fallback.
+
+The initial approved source is the published Web Design service description in `lib/services-data.ts`. Its source revision is the SHA-256 of that description in UTF-8. The Anam `CLIENT` tool `find_public_resources` awaits its result and accepts a focused `query` and `candidateResourceIds`. The initial candidate ID is `service:web-design`. The app uses the configured Knowledge Search document UUID and returns facts from the current published source after verifying the retrieved passage.
+
+Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed document, provider retention and terminal session status are operator acceptance checks. The server-only gate checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona, Knowledge Group, document and source revision. It reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

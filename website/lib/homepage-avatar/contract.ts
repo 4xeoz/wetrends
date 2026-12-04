@@ -1,0 +1,23 @@
+export const AVATAR_SESSION_PATH = '/api/homepage-avatar/session/';
+export const AVATAR_RESOURCES_PATH = '/api/homepage-avatar/resources/';
+export const PUBLIC_RESOURCES_TOOL = 'find_public_resources';
+export const NO_RESOURCE_FACTS = 'No approved information was found for this question. Say what is missing and offer the existing WeTrends enquiry route if helpful.';
+export const SESSION_TOKEN_LIFETIME_SECONDS = 120;
+
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const EVENT_ID_PATTERN = /^[a-z0-9_:-]{1,128}$/i;
+
+export type AvatarSession = {
+  attemptId: string;
+  sessionToken: string;
+  expiresInSeconds: number;
+  mode: 'live' | 'substitute';
+};
+
+export type ResourceToolCall = {
+  sessionId: string;
+  toolCallId: string;
+  correlationId: string;
+  query: string;
+  candidateResourceIds: string[];
+};
