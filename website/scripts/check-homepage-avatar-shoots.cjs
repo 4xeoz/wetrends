@@ -74,7 +74,7 @@ async function main() {
       passage: /consistent individual and group photography/i,
     });
     assert.doesNotMatch(headshots, /Savana Lounge|brand guidelines/i);
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
     const photoshootsLink = clipboard.getByRole('link', { name: /Photoshoots/ });
     const photoshootsHref = await photoshootsLink.getAttribute('href');
 

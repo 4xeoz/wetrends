@@ -27,11 +27,10 @@ export default function AvatarClipboard({ id, cards, control, viewportRef, open,
         {cards.length > 0 && <div className={placement.content}>
           <section
             className={`${styles.clipboard} ${placement.panel}`}
-            aria-label="Clipboard"
+            aria-label="Resources"
             aria-hidden={open ? undefined : true}
             inert={!open}
           >
-            <h3>Clipboard</h3>
             <ul className={styles.clipboardCards}>
               {cards.map((card) => (
                 <li key={card.sourceId}>

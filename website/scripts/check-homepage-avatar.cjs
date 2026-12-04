@@ -216,7 +216,7 @@ async function main() {
     assert.deepEqual(educationResult.evidence.map(({ sourceId }) => sourceId), ['case:nopeca']);
     assert.match(educationResult.evidence[0].sourceRevision, /^[a-f0-9]{64}$/);
     assert.deepEqual(educationResult.cards.map((card) => card.sourceId), ['case:nopeca']);
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
     const caseLink = clipboard.getByRole('link', { name: /Nopeca/ });
     const destination = new URL(await caseLink.getAttribute('href', { timeout: 5_000 }), origin);
     assert.equal(destination.origin, origin);

@@ -6,7 +6,7 @@ export const enquiryResourceNoticeId = 'homepage-enquiry-resource-notice';
 
 type KeyboardTarget = 'enquiry' | 'composer';
 
-// Allow for the toggle, panel gap and heading, and a 44px card touch target.
+// Allow for the toggle, panel spacing, and a 44px card touch target.
 const clipboardAccessHeight = 164;
 
 export function useHomepageKeyboard(

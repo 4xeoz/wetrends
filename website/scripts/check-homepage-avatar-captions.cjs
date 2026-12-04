@@ -674,7 +674,7 @@ async function staleToolRetiresOnlyItsOwnTypedSend(browser) {
     await caption(staleCorrelation, 'This late answer could belong to the first send.');
     await assertCaption(page, captions, followUp);
     assert.match(await lookUpResources(page, staleCorrelation, 0), /Discard this search.*current question/);
-    assert.equal(await guide.getByRole('region', { name: 'Clipboard' }).count(), 0);
+    assert.equal(await guide.getByRole('region', { name: 'Resources' }).count(), 0);
     await caption(staleCorrelation, 'The old answer remains superseded.');
     await assertCaption(page, captions, followUp);
     await caption(finalCorrelation, 'The latest reply needs no tool.');

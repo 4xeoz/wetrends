@@ -79,8 +79,9 @@ async function checkHeroClipboardExpansion(browser) {
         candidateResourceIds: ['case:nopeca', 'service:web-design'],
       }));
       assert.match(result, /Nopeca/);
-      const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+      const clipboard = guide.getByRole('region', { name: 'Resources' });
       await clipboard.waitFor();
+      assert.doesNotMatch(await guide.innerText(), /\bClipboard\b/i);
       await page.waitForFunction(({ titleX, sideways }) => {
         const nextTitleX = document.querySelector('h1').getBoundingClientRect().left;
         return sideways ? nextTitleX < titleX - 4 : Math.abs(nextTitleX - titleX) < 2;
@@ -99,7 +100,7 @@ async function checkHeroClipboardExpansion(browser) {
           }
         }
         assert.ok(panel.y >= avatar.y + avatar.height && Math.abs(panel.x - avatar.x) < 3, 'Narrow Clipboard attaches below');
-        const hide = await guide.getByRole('button', { name: 'Hide Clipboard' }).boundingBox();
+        const hide = await guide.getByRole('button', { name: 'Hide resources' }).boundingBox();
         assert.ok(hide.y - (avatar.y + avatar.height) <= 6 && panel.y - (hide.y + hide.height) <= 6,
           'Clipboard and its controls continue directly from the Avatar frame');
       } else {
@@ -124,7 +125,7 @@ async function checkHeroClipboardExpansion(browser) {
       const nopeca = clipboard.getByRole('link', { name: /Nopeca/ });
       const webDesign = clipboard.getByRole('link', { name: /Web Design/ });
       if (firstVisit) {
-        const hide = guide.getByRole('button', { name: 'Hide Clipboard' });
+        const hide = guide.getByRole('button', { name: 'Hide resources' });
         for (const control of [hide, nopeca]) {
           const hit = await control.evaluate((element) => {
             const { x, y, width, height } = element.getBoundingClientRect();
@@ -140,7 +141,7 @@ async function checkHeroClipboardExpansion(browser) {
           assert.ok(hit.reachable, `${control} is reachable before analytics choice at ${viewport.width}px: ${JSON.stringify(hit)}`);
         }
         await hide.tap();
-        await guide.getByRole('button', { name: 'Show Clipboard' }).tap();
+        await guide.getByRole('button', { name: 'Show resources' }).tap();
       }
       await close.click({ trial: true, timeout: 5_000 });
       await nopeca.click({ trial: true, timeout: 5_000 });
@@ -167,9 +168,9 @@ async function checkHeroClipboardMotion(browser) {
       await page.addInitScript(installClipboardSubstitute);
       await page.goto(origin);
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-      const clipboard = guide.getByRole('region', { name: 'Clipboard' });
-      const show = guide.getByRole('button', { name: 'Show Clipboard' });
-      const hide = guide.getByRole('button', { name: 'Hide Clipboard' });
+      const clipboard = guide.getByRole('region', { name: 'Resources' });
+      const show = guide.getByRole('button', { name: 'Show resources' });
+      const hide = guide.getByRole('button', { name: 'Hide resources' });
       const composer = guide.getByRole('textbox', { name: 'Type a question' });
       const close = guide.getByRole('button', { name: 'Close voice guide' });
       await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
@@ -191,7 +192,7 @@ async function checkHeroClipboardMotion(browser) {
           visible = entry.intersectionRect.toJSON();
         }, { threshold: Array.from({ length: 101 }, (_, index) => index / 100) });
         function sample() {
-          const panel = guide.querySelector('[aria-label="Clipboard"]');
+          const panel = guide.querySelector('[aria-label="Resources"]');
           if (panel && panel !== observed) {
             observed = panel;
             observer.observe(panel);
@@ -309,7 +310,7 @@ async function checkDockWithOpenClipboard(browser) {
       await page.addInitScript(installClipboardSubstitute);
       await page.goto(origin);
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-      const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+      const clipboard = guide.getByRole('region', { name: 'Resources' });
       const close = guide.getByRole('button', { name: 'Close voice guide' });
       const step = page.getByText('Step 1 of 4', { exact: true });
       await page.getByRole('button', { name: 'Decline', exact: true }).click();
@@ -453,7 +454,7 @@ async function checkTypedQuestionResources(browser) {
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     await guide.getByRole('button', { name: 'Talk To Your Guide', exact: true }).click();
     await guide.getByText('Ready. Ask a question in English.').waitFor();
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
     const query = 'Do you have an example of a website for an education organisation? Please find a relevant case study.';
     const broadQuery = 'What web design services does WeTrends offer?';
     const say = (correlationId) => page.evaluate((call) => window.clipboardJourney.ask(call), { correlationId, query });
@@ -578,8 +579,8 @@ async function checkMobileKeyboard(browser) {
     });
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
-    const notice = page.getByText('New resources in Clipboard', { exact: true });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
+    const notice = page.getByText('New resources available', { exact: true });
     const name = page.getByPlaceholder('John Smith');
     const next = page.getByRole('button', { name: 'Continue', exact: true });
     const step = page.getByText('Step 1 of 4', { exact: true });
@@ -591,7 +592,7 @@ async function checkMobileKeyboard(browser) {
     await name.evaluate((input) => input.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'contact');
     await name.fill('Taylor');
-    const show = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
+    const show = guide.getByRole('button', { name: 'Show resources', exact: true });
     const keyboard = (open) => page.evaluate((inset) => window.setTestKeyboard(inset, inset), open ? 300 : 0);
     await keyboard(true);
     const beforeResources = await name.boundingBox();
@@ -640,7 +641,7 @@ async function checkMobileKeyboard(browser) {
     assert.equal(await notice.count(), 0);
     await keyboard(false);
 
-    await guide.getByRole('button', { name: 'Hide Clipboard' }).click();
+    await guide.getByRole('button', { name: 'Hide resources' }).click();
     await name.focus();
     await keyboard(true);
     assert.match(await askForBrand('new-card-while-typing'), /Brand Identity/i);
@@ -825,9 +826,9 @@ async function checkComposerAtPlacement(browser, placement) {
     await page.getByRole('button', { name: 'Decline', exact: true }).click();
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     const composer = guide.getByRole('textbox', { name: 'Type a question' });
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
-    const notice = guide.getByText('New resources in Clipboard', { exact: true });
-    const show = guide.getByRole('button', { name: 'Show Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
+    const notice = guide.getByText('New resources available', { exact: true });
+    const show = guide.getByRole('button', { name: 'Show resources' });
     const close = guide.getByRole('button', { name: 'Close voice guide' });
     const send = guide.getByRole('button', { name: 'Send', exact: true });
     await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
@@ -973,7 +974,7 @@ async function main() {
 
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
     const status = guide.getByRole('status');
     const noMatch = /No approved information.*Say what is missing.*enquiry route/;
     const staleSearch = /Discard this search.*current question/;
@@ -1134,8 +1135,8 @@ async function main() {
     await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await status.getByText('Ready. Ask a question in English.').waitFor();
     const startsBeforeControls = voiceStarts;
-    const hideClipboard = guide.getByRole('button', { name: 'Hide Clipboard', exact: true });
-    const showClipboard = guide.getByRole('button', { name: 'Show Clipboard', exact: true });
+    const hideClipboard = guide.getByRole('button', { name: 'Hide resources', exact: true });
+    const showClipboard = guide.getByRole('button', { name: 'Show resources', exact: true });
     assert.equal(await showClipboard.count(), 0, 'An empty Clipboard has no open action');
 
     const pairedCards = {

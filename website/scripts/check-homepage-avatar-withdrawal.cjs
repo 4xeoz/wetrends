@@ -97,7 +97,7 @@ async function main() {
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     const status = guide.getByRole('status');
-    const clipboard = guide.getByRole('region', { name: 'Clipboard' });
+    const clipboard = guide.getByRole('region', { name: 'Resources' });
     const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
     const retry = guide.getByRole('button', { name: 'Try again', exact: true });
     const ready = status.getByText('Ready. Ask a question in English.');

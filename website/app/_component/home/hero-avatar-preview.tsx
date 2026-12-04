@@ -75,7 +75,7 @@ export default function HeroAvatarPreview() {
   return (
     <div className={styles.guideSlot}>
       {guide.clipboardDeferred && guide.noticeTarget === 'enquiry' && guide.noticeSlot &&
-        createPortal('New resources in Clipboard', guide.noticeSlot)}
+        createPortal('New resources available', guide.noticeSlot)}
       <div ref={heroSlot} className={styles.guideReveal}>
         <section
           ref={surface}
@@ -106,7 +106,7 @@ export default function HeroAvatarPreview() {
               {ready && (
                 <>
                   <p className={styles.guideResourceNotice} aria-live="polite">
-                    {guide.clipboardDeferred && guide.noticeTarget === 'composer' && 'New resources in Clipboard'}
+                    {guide.clipboardDeferred && guide.noticeTarget === 'composer' && 'New resources available'}
                   </p>
                   <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
                     <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
@@ -185,7 +185,7 @@ export default function HeroAvatarPreview() {
                 aria-controls={clipboardId}
                 onClick={guide.toggleClipboard}
               >
-                {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
+                {guide.clipboardOpen ? 'Hide resources' : 'Show resources'}
               </button>
             )}
           />
