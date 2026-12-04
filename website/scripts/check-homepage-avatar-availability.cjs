@@ -140,6 +140,17 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
         window.scrollBy({ top: element.getBoundingClientRect().top - innerHeight * 0.6, behavior: 'instant' });
       });
     }
+    // A trial click can scroll the page while the guide is still changing position.
+    await page.waitForFunction(({ panel, indicator, placement }) => {
+      const guideRect = panel.getBoundingClientRect();
+      if (placement === 'corner') {
+        return Math.abs(innerWidth - guideRect.right - 16) <= 1 &&
+          Math.abs(innerHeight - guideRect.bottom - 16) <= 1;
+      }
+      const stepRect = indicator.getBoundingClientRect();
+      return guideRect.top > 0 && guideRect.bottom < stepRect.top && stepRect.top < innerHeight &&
+        Math.abs(guideRect.left - stepRect.left) <= 1 && Math.abs(guideRect.width - stepRect.width) <= 1;
+    }, { panel: await guide.elementHandle(), indicator: await step.elementHandle(), placement });
     assert.equal(await status.innerText(), checkingMessage);
     await assertLinks(guide);
     const before = await snapshot(page, guide);

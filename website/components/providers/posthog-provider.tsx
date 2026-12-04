@@ -94,7 +94,7 @@ function AnalyticsNotice({ inline = false }: { inline?: boolean }) {
         We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
         <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
       </p>
-      <div className="mt-4 flex shrink-0 gap-2 sm:mt-0">
+      <div data-analytics-choice className="mt-4 flex shrink-0 gap-2 sm:mt-0">
         <button
           type="button"
           onClick={() => chooseConsent("denied")}

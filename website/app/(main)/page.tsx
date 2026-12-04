@@ -7,6 +7,7 @@ import { CaseStudies } from '../_component/home/case-studies';
 import { Services } from '../_component/home/services';
 import { BlogPreview } from '../_component/home/blog-preview';
 import Contact from '../_component/home/contact';
+import { homepageEnquiryEntryScript } from '../_component/home/homepage-enquiry-entry';
 import { getDiscoveryReadyPosts } from '@/actions/blog';
 import { isHomepageAvatarEnabled } from '@/lib/homepage-avatar/release';
 import { DEFAULT_SOCIAL_IMAGE, DEFAULT_SOCIAL_IMAGE_PATH } from '@/lib/social-metadata';
@@ -42,6 +43,7 @@ export default async function Home() {
 
   return (
     <div className="">
+      <script dangerouslySetInnerHTML={{ __html: homepageEnquiryEntryScript }} />
       <HomepageHero />
       <SubHero/>
       <CaseStudies />

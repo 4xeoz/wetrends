@@ -116,6 +116,78 @@ async function mobileEnquiry(browser) {
   console.log('PASS on mobile the guide stays in the corner at the enquiry heading and docks at the form');
 }
 
+async function scrollAfterNativeArrivalBeforeHydration(browser) {
+  const page = await openPage(browser);
+  let releaseScripts;
+  const scriptsHeld = new Promise((resolve) => { releaseScripts = resolve; });
+  await page.route('**/_next/static/**/*.js*', async (route) => {
+    if (new URL(route.request().url()).origin !== origin) return route.abort();
+    await scriptsHeld;
+    return route.continue();
+  });
+  try {
+    assert.equal((await page.goto(`${origin}/#contact`, { waitUntil: 'commit' })).status(), 200);
+    await page.waitForFunction(() => {
+      const section = document.getElementById('contact');
+      return section && scrollY > innerHeight && Math.abs(section.getBoundingClientRect().top) < 2;
+    });
+    await page.mouse.wheel(0, -850);
+    const contactTop = () => page.locator('#contact').evaluate((section) => section.getBoundingClientRect().top);
+    await page.waitForFunction(() => document.getElementById('contact').getBoundingClientRect().top > 700);
+    releaseScripts();
+    await page.getByRole('complementary', { name: 'Analytics preference' }).getByRole('button', { name: 'Decline' }).waitFor();
+    await page.waitForLoadState('load');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await contactTop() > 700, 'Hydration must preserve voluntary scrolling after native anchor arrival');
+    assert.equal(new URL(page.url()).hash, '#contact');
+  } finally {
+    releaseScripts();
+    await page.close();
+  }
+  console.log('PASS voluntary scrolling after native enquiry arrival survives delayed hydration');
+}
+
+async function chooseAnalyticsDuringReload(browser) {
+  for (const input of ['mouse', 'keyboard']) {
+    const page = await openPage(browser);
+    let releaseImage;
+    const imageHeld = new Promise((resolve) => { releaseImage = resolve; });
+    try {
+      await page.goto(`${origin}/#contact`);
+      await expectEnquiryHeading(page);
+      await page.reload();
+      await expectEnquiryHeading(page);
+      await page.keyboard.press('Home');
+      await page.waitForFunction(() => scrollY === 0);
+      await page.route('**/images/hero_background.webp', async (route) => {
+        if (new URL(route.request().url()).origin !== origin) return route.abort();
+        await imageHeld;
+        return route.continue();
+      });
+      await page.reload({ waitUntil: 'commit' });
+      const decline = page.getByRole('complementary', { name: 'Analytics preference' })
+        .getByRole('button', { name: 'Decline' });
+      await decline.waitFor();
+      assert.notEqual(await page.evaluate(() => document.readyState), 'complete', 'The page is still loading');
+      if (input === 'keyboard') {
+        await decline.focus();
+        await page.keyboard.press('Space');
+      } else {
+        await decline.click();
+      }
+      await page.getByRole('button', { name: 'Privacy choices' }).waitFor();
+      releaseImage();
+      await page.waitForLoadState('load');
+      await expectEnquiryHeading(page);
+      await expectDocked(page);
+    } finally {
+      releaseImage();
+      await page.close();
+    }
+    console.log(`PASS ${input} analytics choice during reload preserves the enquiry destination`);
+  }
+}
+
 async function samePageEnquiryAndHistory(browser) {
   const page = await openPage(browser);
   try {
@@ -156,6 +228,8 @@ async function main() {
     await freshEnquiry(browser, { delayed: true });
     await savedEnquiryAndReload(browser);
     await mobileEnquiry(browser);
+    await chooseAnalyticsDuringReload(browser);
+    await scrollAfterNativeArrivalBeforeHydration(browser);
     await samePageEnquiryAndHistory(browser);
   } finally {
     await browser.close();
