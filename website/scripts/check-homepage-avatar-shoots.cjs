@@ -100,7 +100,7 @@ async function main() {
     });
     assert.match(partial, /confirm the location, access and travel requirements in the quote/i);
     assert.doesNotMatch(partial, /Brighton|£500|guaranteed package/i);
-    assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
+    assert.equal(await page.getByRole('link', { name: 'Start Your Project' }).first().getAttribute('href'), '/#contact');
 
     await ask(page, {
       correlationId: 'restaurant-brand-example',

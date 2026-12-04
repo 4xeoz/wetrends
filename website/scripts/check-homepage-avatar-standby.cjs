@@ -6,6 +6,19 @@ assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 const previewImage = `${origin}/images/homepage-avatar-guide.webp`;
 const previewVideo = `${origin}/videos/website-preview-wetrends.mp4?persona-preview=substitute`;
 
+async function assertStartOverMedia(start, media, guide) {
+  await start.click({ trial: true });
+  const button = await start.boundingBox();
+  const portrait = await media.boundingBox();
+  assert.ok(button.x >= portrait.x && button.x + button.width <= portrait.x + portrait.width,
+    'Talk To Your Guide fits the media width');
+  assert.ok(button.y >= portrait.y && button.y + button.height <= portrait.y + portrait.height,
+    'Talk To Your Guide is inside the visible media');
+  const panel = await guide.boundingBox();
+  assert.ok(Math.abs(panel.width - portrait.width) < 1 && Math.abs(panel.height - portrait.height) < 1,
+    'The media fills the standby guide without an additional shell');
+}
+
 async function checkStandby(browser, { label, failVideo = false, ...options }) {
   const page = await browser.newPage(options);
   try {
@@ -39,11 +52,12 @@ async function checkStandby(browser, { label, failVideo = false, ...options }) {
     assert.equal(await guide.getByRole('link').count(), 0);
     assert.equal((await guide.innerText()).trim(), 'Talk To Your Guide');
     const video = guide.locator('video');
+    const image = guide.locator('img');
     if (options.reducedMotion === 'reduce' || failVideo) {
       await brokenPreview;
       await video.waitFor({ state: 'detached', timeout: 5_000 });
-      const image = await guide.locator('img').elementHandle({ timeout: 5_000 });
-      await page.waitForFunction((element) => element.naturalWidth > 0, image, { timeout: 5_000 });
+      const portrait = await image.elementHandle({ timeout: 5_000 });
+      await page.waitForFunction((element) => element.naturalWidth > 0, portrait, { timeout: 5_000 });
       assert.equal(await image.evaluate((element) => element.currentSrc), previewImage);
       assert.equal(videoRequests > 0, failVideo);
     } else {
@@ -56,6 +70,14 @@ async function checkStandby(browser, { label, failVideo = false, ...options }) {
         playsInline: element.playsInline,
         controls: element.controls,
       })), { src: previewVideo, muted: true, loop: true, playsInline: true, controls: false });
+    }
+    await assertStartOverMedia(start, image, guide);
+    if (!options.hasTouch) {
+      await start.focus();
+      assert.equal(await start.evaluate((button) => {
+        const outline = getComputedStyle(button);
+        return button.matches(':focus-visible') && outline.outlineStyle === 'solid' && parseFloat(outline.outlineWidth) > 0;
+      }), true, 'The standby action shows its keyboard focus');
     }
     assert.equal(await page.evaluate(() => window.microphoneRequests), 0);
     assert.equal(tokens, 0);

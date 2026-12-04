@@ -671,7 +671,7 @@ async function main() {
     assert.equal(resourceRequests, beforeLateEvent);
     assert.equal(await clipboard.count(), 0);
     assert.equal(await guide.getByRole('textbox').count(), 0);
-    const contact = guide.getByRole('link', { name: 'Contact us' });
+    const contact = page.getByRole('link', { name: 'Start Your Project' }).first();
     assert.equal(await contact.getAttribute('href'), '/#contact');
     await contact.click();
     await page.waitForURL(`${origin}/#contact`);

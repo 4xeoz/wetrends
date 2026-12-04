@@ -59,9 +59,8 @@ async function main() {
       await page.goto(origin);
       const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
       await guide.getByText('Voice conversations are currently unavailable.').waitFor({ timeout: 20_000 });
-      for (const [name, href] of [['Services', '/services/'], ['Case studies', '/case-studies/'], ['Contact us', '/#contact']]) {
-        assert.equal(await guide.getByRole('link', { name, exact: true }).getAttribute('href'), href);
-      }
+      assert.equal(await guide.getByRole('link').count(), 0);
+      assert.equal(await page.getByRole('link', { name: 'Start Your Project' }).first().getAttribute('href'), '/#contact');
       const response = await page.request.post(`${origin}/api/homepage-avatar/session/`, { headers: { Origin: origin } });
       assert.equal(response.status(), 503);
       assert.equal(await guide.getByRole('button', { name: 'Talk To Your Guide' }).count(), 0);
@@ -271,7 +270,7 @@ async function main() {
     }));
     assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information.*enquiry route/);
     assert.equal(await clipboard.getByRole('link').count(), 0);
-    assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
+    assert.equal(await page.getByRole('link', { name: 'Start Your Project' }).first().getAttribute('href'), '/#contact');
 
     await page.evaluate(() => window.avatarJourney.ask({
       correlationId: 'unrelated-request-turn',

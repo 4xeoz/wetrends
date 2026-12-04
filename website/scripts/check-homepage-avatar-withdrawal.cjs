@@ -9,7 +9,7 @@ const manifestPath = process.env.HOMEPAGE_AVATAR_TEST_MANIFEST;
 assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.ok(manifestPath && isAbsolute(manifestPath), 'Use a temporary substitute manifest dedicated to this check.');
 
-const updatedMessage = 'The guide’s information changed. Start again or contact us.';
+const updatedMessage = 'The guide’s information changed.';
 const sessionPath = '/api/homepage-avatar/session/';
 const resourcesPath = '/api/homepage-avatar/resources/';
 const nopecaQuestion = {
@@ -99,6 +99,7 @@ async function main() {
     const status = guide.getByRole('status');
     const clipboard = guide.getByRole('region', { name: 'Clipboard' });
     const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
+    const retry = guide.getByRole('button', { name: 'Try again', exact: true });
     const ready = status.getByText('Ready. Ask a question in English.');
     const ask = (index, call) => page.evaluate(({ index, call }) => window.withdrawalJourney.sessions[index].ask(call), { index, call });
     const expectClosure = async (index) => {
@@ -151,10 +152,10 @@ async function main() {
       window.withdrawalJourney.releasePolling?.();
     });
     const firstSessionId = await expectClosure(0);
-    assert.equal(await guide.getByRole('link', { name: 'Contact us' }).getAttribute('href'), '/#contact');
+    assert.equal(await page.getByRole('link', { name: 'Start Your Project' }).first().getAttribute('href'), '/#contact');
     console.log('PASS homepage withdraws a published Resource Card and ends the affected conversation without a follow-up');
 
-    await start.click();
+    await retry.click();
     await ready.waitFor();
     assert.notEqual(await page.evaluate(() => window.withdrawalJourney.sessions[1].sessionId), firstSessionId);
     assert.match(await ask(1, nopecaQuestion), /No approved information/);
@@ -180,7 +181,7 @@ async function main() {
     });
     assert.equal(oldResourceRequest.status(), 409);
     assert.deepEqual(await oldResourceRequest.json(), { facts: null, cards: [] });
-    assert.equal(await start.count(), 0);
+    assert.equal(await retry.count(), 0);
     const blocked = await page.request.post(`${origin}${sessionPath}`, { headers: { Origin: origin } });
     assert.equal(blocked.status(), 503);
     console.log('PASS fresh homepage call uses retained sources, a late result cannot return, and an empty corpus closes the exact call');
@@ -188,7 +189,7 @@ async function main() {
     const expiresAt = new Date(Date.now() + 3_000).toISOString();
     await replaceManifest(manifest, manifest.bindings.map((binding) =>
       binding.sourceId === 'case:nopeca' ? { ...binding, expiresAt } : binding));
-    await start.click({ timeout: 5_000 });
+    await retry.click({ timeout: 5_000 });
     await ready.waitFor({ timeout: 5_000 });
     assert.match(await ask(2, nopecaQuestion), /Nopeca.*help parents/s);
     await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();

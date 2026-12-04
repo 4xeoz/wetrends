@@ -124,11 +124,10 @@ async function withGuide(browser, test) {
   }
 }
 
-async function expectFallback(guide, message) {
+async function expectFallback(guide, message, action = 'Talk To Your Guide') {
   await guide.getByRole('status').getByText(message, { exact: true }).waitFor({ timeout: 4_000 });
-  for (const [name, href] of [['Services', '/services/'], ['Case studies', '/case-studies/'], ['Contact us', '/#contact']]) {
-    assert.equal(await guide.getByRole('link', { name, exact: true }).getAttribute('href'), href);
-  }
+  assert.equal(await guide.getByRole('link').count(), 0);
+  assert.deepEqual(await guide.getByRole('button').allTextContents(), [action]);
 }
 
 const scenarios = {
@@ -153,14 +152,14 @@ const scenarios = {
     await page.evaluate(() => { window.avatarStartup.token = 'hold'; });
     await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
     await page.waitForFunction(() => window.avatarStartup.tokenWaiting);
-    await expectFallback(guide, 'The voice guide took too long to connect. Try again or use the links below.');
+    await expectFallback(guide, 'The voice guide took too long to connect.', 'Try again');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[0].readyState), 'ended');
 
     const lateNotice = page.waitForResponse((response) =>
       response.url() === origin + sessionPath && response.request().method() === 'DELETE', { timeout: 12_000 });
     await page.evaluate(() => window.avatarStartup.releaseToken());
     assert.equal((await lateNotice).status(), 202);
-    await expectFallback(guide, 'The voice guide took too long to connect. Try again or use the links below.');
+    await expectFallback(guide, 'The voice guide took too long to connect.', 'Try again');
     assert.equal(await page.evaluate(() => window.avatarStartup.connections.length), 0);
   },
   async cancelToken(page, guide) {
@@ -178,33 +177,45 @@ const scenarios = {
   },
   async fallback(page, guide) {
     const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
+    const retry = guide.getByRole('button', { name: 'Try again', exact: true });
     await page.evaluate(() => { window.avatarStartup.permission = 'deny'; });
     await start.click();
-    await expectFallback(guide, 'Microphone access was declined. You can still browse the site or contact us.');
+    await expectFallback(guide, 'Microphone access was declined. Allow access in your browser.', 'Try again');
+    assert.equal(await retry.evaluate((button) => button === document.activeElement), true);
     assert.equal(await page.evaluate(() => window.avatarStartup.tokenRequests), 0);
 
     await page.evaluate(() => {
       window.avatarStartup.permission = 'grant';
       window.avatarStartup.token = 'capacity';
     });
-    await start.click();
-    await expectFallback(guide, 'The voice guide is busy. You can still browse the site or contact us.');
+    await retry.click();
+    await expectFallback(guide, 'The voice guide is busy.', 'Try again');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[1].readyState), 'ended');
 
     await page.evaluate(() => { window.avatarStartup.token = 'unavailable'; });
-    await start.click();
-    await expectFallback(guide, 'Voice conversations are currently unavailable.');
+    await retry.click();
+    await expectFallback(guide, 'Voice conversations are currently unavailable.', 'Try again');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[2].readyState), 'ended');
 
     await page.evaluate(() => {
       window.avatarStartup.token = 'normal';
       window.avatarStartup.connection = 'hold';
     });
-    await start.click();
+    await retry.click();
     await page.waitForFunction(() => window.avatarStartup.connections.length === 1);
     await page.evaluate(() => window.avatarStartup.connections[0].disconnect());
-    await expectFallback(guide, 'The voice guide could not connect. Try again or use the links below.');
+    await expectFallback(guide, 'The voice guide could not connect.', 'Try again');
     assert.equal(await page.evaluate(() => window.avatarStartup.tracks[3].readyState), 'ended');
+
+    await page.evaluate(() => { window.avatarStartup.connection = 'ready'; });
+    await retry.click();
+    await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
+
+    const navigation = page.getByRole('navigation').first();
+    assert.equal(await navigation.getByRole('link', { name: 'Services', exact: true }).getAttribute('href'), '/services/');
+    assert.equal(await navigation.getByRole('link', { name: 'Portfolio', exact: true }).getAttribute('href'), '/case-studies/');
+    assert.equal(await page.getByRole('link', { name: 'Start Your Project' }).first().getAttribute('href'), '/#contact');
+    await page.getByRole('button', { name: 'Privacy choices' }).waitFor();
   },
   async closeRetry(page, guide) {
     await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();

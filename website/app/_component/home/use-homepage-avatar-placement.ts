@@ -27,6 +27,12 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
     let contactShellHeight = 0;
     let contactSizeChanged = true;
 
+    const measureContact = () => {
+      const fullHeight = panel.getBoundingClientRect().height;
+      contactShellHeight = fullHeight - (clipboard?.getBoundingClientRect().height ?? 0);
+      contactSlot?.style.setProperty('--avatar-contact-height', `${fullHeight}px`);
+    };
+
     const update = () => {
       frame = 0;
       const viewportWidth = document.documentElement.clientWidth;
@@ -38,9 +44,7 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
         // Measure the same panel at its docked width before painting the scroll position.
         panel.style.setProperty('--avatar-contact-width', `${contactWidth}px`);
         panel.dataset.avatarMeasuringContact = '';
-        const fullHeight = panel.getBoundingClientRect().height;
-        contactShellHeight = fullHeight - (clipboard?.getBoundingClientRect().height ?? 0);
-        contactSlot.style.setProperty('--avatar-contact-height', `${fullHeight}px`);
+        measureContact();
         delete panel.dataset.avatarMeasuringContact;
       }
 
@@ -74,9 +78,11 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
       const width = Math.min(cornerWidth, viewportWidth - cornerInset * 2);
       const left = viewportWidth - cornerInset - width;
       if (contact && dockTravel === 1) {
+        const enteringContact = panel.dataset.avatarPlacement !== 'contact';
         panel.dataset.avatarPlacement = 'contact';
         panel.style.setProperty('--avatar-contact-top', `${contact.top - hero.top}px`);
         panel.style.setProperty('--avatar-contact-left', `${contact.left - hero.left}px`);
+        if (enteringContact) measureContact();
         return;
       }
 

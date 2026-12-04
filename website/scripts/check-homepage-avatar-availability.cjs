@@ -42,20 +42,11 @@ async function openHomepage(browser, options, resolveAvailability) {
   return { page, guide, status, start, requests, releaseAvailability };
 }
 
-async function assertLinks(guide) {
-  for (const [name, href] of [['Services', '/services/'], ['Case studies', '/case-studies/'], ['Contact us', '/#contact']]) {
-    const link = guide.getByRole('link', { name, exact: true });
-    assert.equal(await link.getAttribute('href'), href);
-    await link.click({ trial: true });
-  }
-}
-
 async function snapshot(page, guide) {
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return {
     panel: await guide.boundingBox(),
-    fallback: await guide.getByRole('link', { name: 'Contact us', exact: true }).boundingBox(),
     nextSection: await page.locator('#subhero').boundingBox(),
     enquiryStep: await page.getByText('Step 1 of 4').boundingBox(),
   };
@@ -98,7 +89,7 @@ async function delayedSuccess(browser) {
     await guide.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
     assert.equal(await status.innerText(), checkingMessage);
     assert.equal(await start.count(), 0);
-    await assertLinks(guide);
+    assert.equal(await guide.getByRole('link').count(), 0);
     await assertNoVoiceStart(page, requests);
 
     releaseAvailability();
@@ -148,7 +139,7 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
         Math.abs(guideRect.left - stepRect.left) <= 1 && Math.abs(guideRect.width - stepRect.width) <= 1;
     }, { panel: await guide.elementHandle(), indicator: await step.elementHandle(), placement });
     assert.equal(await status.innerText(), checkingMessage);
-    await assertLinks(guide);
+    assert.equal(await guide.getByRole('link').count(), 0);
     const before = await snapshot(page, guide);
     if (placement === 'corner') {
       assert.ok(Math.abs(320 - before.panel.x - before.panel.width - 16) <= 1);
@@ -162,7 +153,8 @@ async function unavailable(browser, { placement, resolveAvailability, outcome })
     await status.getByText(unavailableMessage, { exact: true }).waitFor();
     assert.equal(await start.count(), 0);
     const maxDelta = assertStable(before, await snapshot(page, guide));
-    await assertLinks(guide);
+    assert.equal(await guide.getByRole('link').count(), 0);
+    assert.equal(await guide.getByRole('button').count(), 0);
     await assertNoVoiceStart(page, requests);
     console.log(`PASS ${outcome} keeps the ${placement} guide and nearby content stable (max ${maxDelta}px)`);
   } finally {

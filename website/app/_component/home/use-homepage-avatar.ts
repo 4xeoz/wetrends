@@ -260,7 +260,7 @@ export function useHomepageAvatar() {
           return;
         }
       } catch {
-        // Keep the fallback links available while maintenance is in progress.
+        // Keep waiting for the guide to become available after maintenance.
       }
       if (!request.signal.aborted) timer = window.setTimeout(check, CORPUS_CHECK_INTERVAL_MS);
     };
@@ -318,6 +318,7 @@ export function useHomepageAvatar() {
     if (active.current || !available || !videoSlot.current) return;
     const connectionTimeoutMs = availability;
     if (!navigator.mediaDevices?.getUserMedia) {
+      setAvailability('unavailable');
       setState('unavailable');
       return;
     }

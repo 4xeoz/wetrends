@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AvatarClipboard from './avatar-clipboard';
@@ -16,17 +15,21 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   permission: 'Allow microphone access to continue.',
   connecting: 'Connecting the voice guide…',
   ready: 'Ready. Ask a question in English.',
-  denied: 'Microphone access was declined. You can still browse the site or contact us.',
-  capacity: 'The voice guide is busy. You can still browse the site or contact us.',
-  timeout: 'The voice guide took too long to connect. Try again or use the links below.',
+  denied: 'Microphone access was declined. Allow access in your browser.',
+  capacity: 'The voice guide is busy.',
+  timeout: 'The voice guide took too long to connect.',
   unavailable: 'Voice conversations are currently unavailable.',
-  'connection-failed': 'The voice guide could not connect. Try again or use the links below.',
+  'connection-failed': 'The voice guide could not connect.',
   cancelled: 'Voice guide startup cancelled.',
   ended: 'Voice conversation ended.',
-  disconnected: 'The voice guide disconnected. Start again or use the links below.',
-  idle: 'The voice conversation ended after a period of silence. Start again or use the links below.',
-  'corpus-changed': 'The guide’s information changed. Start again or contact us.',
+  disconnected: 'The voice guide disconnected.',
+  idle: 'The voice conversation ended after a period of silence.',
+  'corpus-changed': 'The guide’s information changed.',
 };
+
+const retryableStates = new Set<HomepageAvatarState>([
+  'denied', 'capacity', 'timeout', 'unavailable', 'connection-failed', 'disconnected', 'corpus-changed',
+]);
 
 export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar();
@@ -39,12 +42,14 @@ export default function HeroAvatarPreview() {
     };
   }, []);
   const starting = guide.state === 'permission' || guide.state === 'connecting';
-  const active = starting || guide.state === 'ready';
+  const ready = guide.state === 'ready';
+  const active = starting || ready;
   const available = guide.availability === 'available';
   const standby = available && guide.state === 'preview';
   const status = guide.availability === 'checking' ? 'Checking voice availability…' :
     voiceStatus[available || guide.state === 'corpus-changed' ? guide.state : 'unavailable'];
-  const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Talk To Your Guide';
+  const startLabel = retryableStates.has(guide.state) ? 'Try again' : 'Talk To Your Guide';
+  const actionLabel = starting ? 'Cancel voice guide' : ready ? 'Close voice guide' : startLabel;
 
   return (
     <div className={styles.guideSlot}>
@@ -56,79 +61,71 @@ export default function HeroAvatarPreview() {
           aria-label="WeTrends AI guide"
           data-avatar-placement="hero"
           data-avatar-active={active}
+          data-avatar-ready={ready}
         >
           <div className={styles.guideMedia}>
             <AvatarStandbyMedia preview={guide.preview} animated={standby} />
             <div
-              className={`${styles.videoSlot} ${guide.state === 'ready' ? styles.videoReady : ''}`}
+              className={`${styles.videoSlot} ${ready ? styles.videoReady : ''}`}
               ref={guide.videoSlot}
               aria-hidden="true"
             />
           </div>
-          <p
-            className={standby ? 'sr-only' : styles.previewStatus}
-            role="status"
-            data-reserve={guide.state === 'preview' ? voiceStatus.unavailable : undefined}
-          >
-            <span>{status}</span>
-          </p>
-          {guide.state === 'ready' && (
-            <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
-              <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
-              <div className={styles.guideCaptionText}>
-                {guide.caption && <span>{guide.caption.text}</span>}
-              </div>
-            </section>
-          )}
-          {guide.state === 'ready' && (
-            <form
-              className={styles.guideComposer}
-              onSubmit={(event) => {
-                event.preventDefault();
-                guide.sendQuestion();
-              }}
-            >
-              <input
-                type="text"
-                aria-label="Type a question"
-                placeholder="Type a question"
-                autoComplete="off"
-                enterKeyHint="send"
-                value={guide.draft}
-                onChange={(event) => guide.editDraft(event.target.value)}
-              />
-              <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
-              {guide.textSendStatus === 'rejected' && <p role="status">Message could not be sent. Try again.</p>}
-              {guide.textSendStatus === 'unanswered' && <p role="status">No reply from the guide yet. You can try again.</p>}
-            </form>
-          )}
-          {available && (
-            <div className={styles.guideControls}>
-              <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
-                {actionLabel}
-              </button>
-              {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
-              {guide.cards.length > 0 && !guide.clipboardDeferred && (
-                <button
-                  ref={clipboardAction}
-                  type="button"
-                  aria-expanded={guide.clipboardOpen}
-                  aria-controls={clipboardId}
-                  onClick={guide.toggleClipboard}
-                >
-                  {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
+          <div className={styles.guideContent}>
+            <p className={standby ? 'sr-only' : styles.previewStatus} role="status">
+              <span>{status}</span>
+            </p>
+            {ready && (
+              <section className={styles.guideCaptions} aria-label="Live captions" data-avatar-captions>
+                <div className={styles.guideCaptionSpeaker}>{guide.caption?.speaker}</div>
+                <div className={styles.guideCaptionText}>
+                  {guide.caption && <span>{guide.caption.text}</span>}
+                </div>
+              </section>
+            )}
+            {ready && (
+              <form
+                className={styles.guideComposer}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  guide.sendQuestion();
+                }}
+              >
+                <input
+                  type="text"
+                  aria-label="Type a question"
+                  placeholder="Type a question"
+                  autoComplete="off"
+                  enterKeyHint="send"
+                  value={guide.draft}
+                  onChange={(event) => guide.editDraft(event.target.value)}
+                />
+                <button type="submit" aria-disabled={!guide.draft.trim()}>Send</button>
+                {guide.textSendStatus === 'rejected' && <p role="status">Message could not be sent. Try again.</p>}
+                {guide.textSendStatus === 'unanswered' && <p role="status">No reply from the guide yet. You can try again.</p>}
+              </form>
+            )}
+            {available && (
+              <div className={styles.guideControls}>
+                <button ref={voiceAction} type="button" onClick={active ? guide.close : guide.start}>
+                  {actionLabel}
                 </button>
-              )}
-            </div>
-          )}
+                {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
+                {guide.cards.length > 0 && !guide.clipboardDeferred && (
+                  <button
+                    ref={clipboardAction}
+                    type="button"
+                    aria-expanded={guide.clipboardOpen}
+                    aria-controls={clipboardId}
+                    onClick={guide.toggleClipboard}
+                  >
+                    {guide.clipboardOpen ? 'Hide Clipboard' : 'Show Clipboard'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <AvatarClipboard id={clipboardId} cards={guide.clipboardOpen ? guide.cards : []} />
-          {!standby && (
-            <ul className={styles.guideLinks}>
-              <li><Link href="/services/">Services</Link></li>
-              <li><Link href="/case-studies/">Case studies</Link></li>
-              <li><Link href="/#contact">Contact us</Link></li>
-            </ul>
-          )}
         </section>
       </div>
     </div>

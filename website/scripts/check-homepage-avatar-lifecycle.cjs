@@ -68,12 +68,6 @@ async function installSubstitute(page) {
   });
 }
 
-async function assertFallback(guide) {
-  for (const [name, href] of [['Services', '/services/'], ['Case studies', '/case-studies/'], ['Contact us', '/#contact']]) {
-    assert.equal(await guide.getByRole('link', { name, exact: true }).getAttribute('href'), href);
-  }
-}
-
 async function assertReleased(page, index) {
   await page.waitForFunction((attemptIndex) => {
     const attempt = window.avatarLifecycle.attempts[attemptIndex];
@@ -106,6 +100,7 @@ async function main() {
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     const start = guide.getByRole('button', { name: 'Talk To Your Guide' });
+    const retry = guide.getByRole('button', { name: 'Try again', exact: true });
     const ready = guide.getByRole('status').getByText('Ready. Ask a question in English.');
     await start.click();
     await ready.waitFor();
@@ -115,7 +110,7 @@ async function main() {
     await page.evaluate(() => window.avatarLifecycle.attempts[0].disconnect());
     await guide.getByRole('status').getByText('The voice guide disconnected.', { exact: false }).waitFor({ timeout: 5_000 });
     await assertReleased(page, 0);
-    await assertFallback(guide);
+    assert.equal(await guide.getByRole('link').count(), 0);
     assert.equal((await closeNotice).status(), 202);
     const firstSession = await page.evaluate(() => window.avatarLifecycle.attempts[0].sessionId);
     assert.deepEqual((await closeNotice).request().postDataJSON(), { attemptId: firstSession, sessionId: firstSession });
@@ -130,10 +125,10 @@ async function main() {
     assert.equal(providerRequests, 0);
     assert.equal(await page.evaluate(() => window.avatarLifecycle.microphoneRequests), 1);
     assert.equal(sessionRequests.filter((request) => request.method() === 'POST').length, 1);
-    await start.waitFor();
+    await retry.waitFor();
 
     await page.evaluate(() => { window.avatarLifecycle.holdReady = true; });
-    await start.click();
+    await retry.click();
     const connecting = guide.getByRole('status').getByText('Connecting the voice guide…');
     await connecting.waitFor();
     await page.waitForFunction(() => window.avatarLifecycle.attempts[1]?.video);
@@ -160,7 +155,7 @@ async function main() {
     const idle = guide.getByRole('status').getByText('The voice conversation ended after a period of silence.', { exact: false });
     await idle.waitFor({ timeout: 4_000 });
     await assertReleased(page, 1);
-    await assertFallback(guide);
+    assert.equal(await guide.getByRole('link').count(), 0);
     await start.waitFor();
     assert.match(await page.evaluate(() => window.avatarLifecycle.attempts[1].ask()), /^Discard this search result/);
     assert.equal(await page.evaluate(() => window.avatarLifecycle.microphoneRequests), 2);
@@ -181,7 +176,7 @@ async function main() {
     await ready.waitFor();
     const navigationClose = page.waitForResponse((response) =>
       response.url() === `${origin}/api/homepage-avatar/session/` && response.request().method() === 'DELETE');
-    await guide.getByRole('link', { name: 'Services', exact: true }).click();
+    await page.locator('header').getByRole('link', { name: 'Services', exact: true }).click();
     await page.waitForURL(`${origin}/services/`);
     await assertReleased(page, 3);
     assert.equal((await navigationClose).status(), 202);
