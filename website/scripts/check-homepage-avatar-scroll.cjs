@@ -17,7 +17,7 @@ async function expectCorner(guide, action) {
     const control = button.getBoundingClientRect();
     return {
       top, right, bottom, width,
-      viewport: { width: innerWidth, height: innerHeight },
+      viewport: { width: document.documentElement.clientWidth, height: innerHeight },
       canClick: button.contains(document.elementFromPoint(
         control.left + control.width / 2,
         control.top + control.height / 2,
@@ -43,7 +43,27 @@ async function expectSameFocus(action) {
   assert.equal(await action.evaluate((button) => document.activeElement === button), true);
 }
 
-async function openHomepage(browser, options) {
+async function dragScrollbarToTop(page) {
+  // Draw a thumb so headless Chrome has a native scrollbar to grab.
+  await page.addStyleTag({ content: 'html::-webkit-scrollbar { width: 16px; } html::-webkit-scrollbar-thumb { background: #aaa; }' });
+  await settleScroll(page);
+  const { x, thumbTop, thumbHeight } = await page.evaluate(() => {
+    const { clientWidth, scrollHeight } = document.scrollingElement;
+    return {
+      x: (clientWidth + innerWidth) / 2,
+      thumbTop: scrollY * innerHeight / scrollHeight,
+      thumbHeight: innerHeight * innerHeight / scrollHeight,
+    };
+  });
+  await page.mouse.move(x, thumbTop + thumbHeight / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 0);
+  await page.mouse.up();
+  await settleScroll(page);
+  assert.equal(await page.evaluate(() => scrollY), 0, 'Dragging the scrollbar back to the top returns to the Hero');
+}
+
+async function openHomepage(browser, options, hash = '') {
   const page = await browser.newPage(options);
   const requests = { start: [], close: [] };
   await page.route('**/*', (route) => {
@@ -131,7 +151,7 @@ async function openHomepage(browser, options) {
     };
   });
 
-  assert.equal((await page.goto(origin)).status(), 200);
+  assert.equal((await page.goto(origin + hash)).status(), 200);
   const notice = page.getByRole('complementary', { name: 'Analytics preference' });
   await notice.getByRole('button', { name: 'Decline' }).waitFor({ timeout: 20_000 });
   assert.notEqual(await notice.evaluate((element) => getComputedStyle(element).position), 'fixed');
@@ -143,14 +163,60 @@ async function openHomepage(browser, options) {
   return { page, notice, guide, start, disclosure, requests };
 }
 
+async function directContactAndFastReverse(browser) {
+  for (const mobile of [false, true]) {
+    const { page, guide, start, requests } = await openHomepage(browser, {
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      isMobile: mobile,
+      hasTouch: mobile,
+      reducedMotion: 'reduce',
+    }, '/#contact');
+    const step = page.getByText('Step 1 of 4');
+    const originalGuide = await guide.elementHandle();
+    await page.evaluate(() => document.fonts.ready);
+    await settleScroll(page);
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+    const stepY = () => step.evaluate((element) => element.getBoundingClientRect().top + scrollY);
+
+    if (mobile) {
+      // The existing hash targets the contact heading, above the stacked mobile form.
+      await expectCorner(guide, start);
+      await scrollIntoForm(page, step);
+      await expectDocked(guide, step);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    } else {
+      await expectDocked(guide, step);
+      await dragScrollbarToTop(page);
+    }
+    await settleScroll(page);
+    assert.ok((await guide.boundingBox()).width > 348, 'Guide should return to its Hero width');
+    const documentStepTop = await stepY();
+    await scrollToServices(page);
+    await expectCorner(guide, start);
+    await step.evaluate((element) => window.scrollBy({
+      top: element.getBoundingClientRect().top - innerHeight * 0.75,
+      behavior: 'instant',
+    }));
+    await settleScroll(page);
+    await expectDocked(guide, step);
+    assert.ok(Math.abs(await stepY() - documentStepTop) < 2, 'Moving the voice entry keeps the enquiry steps in place');
+    assert.equal(await guide.evaluate((element, original) => element === original, originalGuide), true);
+    assert.equal(requests.start.length, 0);
+    await page.close();
+  }
+  console.log('PASS the same voice entry follows direct contact, desktop scrollbar dragging and fast scroll on desktop and mobile');
+}
+
 async function idleScroll(browser) {
   const { page, guide, start, disclosure, requests } = await openHomepage(browser, {
     viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
   });
   const originalGuide = await guide.elementHandle();
   const nextSection = page.locator('#subhero');
-  const nextSectionTop = await nextSection.evaluate((element) => element.offsetTop);
+  await page.evaluate(() => document.fonts.ready);
+  await settleScroll(page);
   await start.focus();
+  const nextSectionTop = await nextSection.evaluate((element) => element.offsetTop);
   await scrollToServices(page);
   await expectCorner(guide, start);
   assert.equal(await disclosure.isVisible(), true);
@@ -162,6 +228,7 @@ async function idleScroll(browser) {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await settleScroll(page);
   assert.ok((await guide.boundingBox()).width > 348, 'Guide should return to its full Hero width');
+  assert.equal(await nextSection.evaluate((element) => element.offsetTop), nextSectionTop);
   await expectSameFocus(start);
   await page.close();
   console.log('PASS homepage shows the same focused voice entry and microphone notice after scrolling away and back');
@@ -249,6 +316,12 @@ async function mediaFollowsScroll(browser) {
 
   const step = page.getByText('Step 1 of 4');
   await scrollIntoForm(page, step);
+  await expectDocked(guide, step);
+  await expectSameFocus(close);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await settleScroll(page);
   await expectDocked(guide, step);
   await expectSameFocus(close);
 
@@ -396,10 +469,16 @@ async function liveDockPreservesForm(browser) {
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined,
+    ignoreDefaultArgs: ['--hide-scrollbars'],
   });
 
   try {
+    if (process.argv.includes('--direct-contact')) {
+      await directContactAndFastReverse(browser);
+      return;
+    }
     if (!process.argv.includes('--contact')) {
+      await directContactAndFastReverse(browser);
       await idleScroll(browser);
       await welcomeAndTravel(browser);
       await cancelFromCorner(browser);
