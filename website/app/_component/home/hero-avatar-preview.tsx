@@ -16,6 +16,8 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
   timeout: 'The voice guide took too long to connect. Try again or use the links below.',
   unavailable: 'Voice conversations are currently unavailable.',
   ended: 'Voice conversation ended.',
+  disconnected: 'The voice guide disconnected. Start again or use the links below.',
+  idle: 'The voice conversation ended after a period of silence. Start again or use the links below.',
 };
 
 export default function HeroAvatarPreview() {

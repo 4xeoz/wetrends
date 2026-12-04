@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
   AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS, UUID_PATTERN,
@@ -10,7 +11,7 @@ import {
 const CONNECTION_TIMEOUT_MS = 15_000;
 
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
-  'capacity' | 'timeout' | 'unavailable' | 'ended';
+  'capacity' | 'timeout' | 'unavailable' | 'ended' | 'disconnected' | 'idle';
 
 type Attempt = {
   video: HTMLVideoElement;
@@ -21,6 +22,7 @@ type Attempt = {
   sessionId?: string;
   lastCloseNotice?: string;
   ready: boolean;
+  idle: ReturnType<typeof createAvatarIdleMonitor>;
   connectionTimer?: number;
   turnId?: string;
   seenTurns: Set<string>;
@@ -60,6 +62,7 @@ function stopProvider(attempt: Attempt) {
 
 function releaseAttempt(attempt: Attempt) {
   window.clearTimeout(attempt.connectionTimer);
+  attempt.idle.close();
   attempt.abort.abort();
   attempt.toolRequest?.abort();
   if (attempt.microphone) stopMicrophone(attempt.microphone);
@@ -124,6 +127,9 @@ export function useHomepageAvatar() {
       video,
       abort: new AbortController(),
       ready: false,
+      idle: createAvatarIdleMonitor(() => {
+        if (active.current === attempt) finish('idle');
+      }),
       seenTurns: new Set(),
       toolCalls: new Set(),
     };
@@ -138,6 +144,7 @@ export function useHomepageAvatar() {
         return;
       }
       attempt.microphone = microphone;
+      attempt.idle.useVisitorAudio(microphone);
       attempt.connectionTimer = window.setTimeout(() => {
         if (isCurrent()) finish('timeout');
       }, CONNECTION_TIMEOUT_MS);
@@ -172,18 +179,25 @@ export function useHomepageAvatar() {
           if (!isCurrent()) notifyAttemptClosed(attempt);
         },
         onReady(id) {
-          if (!isCurrent() || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
+          if (!isCurrent() || attempt.ready || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
             attempt.provider?.getSessionId() !== id) return;
           attempt.ready = true;
           window.clearTimeout(attempt.connectionTimer);
+          attempt.idle.ready();
           setCanResumeAudio(false);
           setState('ready');
         },
         onClosed() {
-          if (isCurrent()) finish('unavailable');
+          if (isCurrent()) finish(attempt.ready ? 'disconnected' : 'unavailable');
         },
         onAudioBlocked() {
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
+        },
+        onVisitorActivity(speaking) {
+          if (isCurrent()) attempt.idle.visitorSpeech(speaking);
+        },
+        onGuideAudio(stream) {
+          if (isCurrent()) attempt.idle.useGuideAudio(stream);
         },
         onUserTurn(id) {
           if (!isCurrent() || !attempt.ready) return;
@@ -250,6 +264,10 @@ export function useHomepageAvatar() {
     videoSlot,
     start,
     close: () => finish('ended'),
-    resumeAudio: () => { void active.current?.provider?.resumePlayback?.(); },
+    resumeAudio: () => {
+      const attempt = active.current;
+      attempt?.idle.resume();
+      void attempt?.provider?.resumePlayback?.();
+    },
   };
 }
