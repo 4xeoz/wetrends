@@ -148,10 +148,22 @@
 .videoReady { opacity: 1; }
 
 .previewStatus {
+  display: grid;
   margin: 11px 3px 0;
   color: rgb(255 255 255 / 88%);
   font-size: .875rem;
 }
+
+.previewStatus span,
+.previewStatus[data-reserve]::before { grid-area: 1 / 1; }
+
+.previewStatus[data-reserve]::before {
+  content: attr(data-reserve);
+  visibility: hidden;
+}
+
+/* Reserve the wrapped disclosure and action space while the preview offers only site links. */
+.guideActionsHidden { visibility: hidden; }
 
 .guideDisclosure {
   margin: 8px 3px 0;
