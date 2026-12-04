@@ -199,9 +199,9 @@ Both listing pages (`/services`, `/case-studies`) use the same shape: a bordered
 
 ### 5.9 Homepage AI guide preview
 
-The homepage retains its initial centred headline, description and enquiry CTA. On desktop, the copy moves to the left after 1.75 seconds and settles over 1.2 seconds. The guide starts to fade 650 milliseconds into that move. At widths below 1024px, the guide stacks under the copy. Reduced-motion mode displays the settled layout immediately.
+The default homepage shows the centred Hero and floating analytics notice. With `HOMEPAGE_AVATAR_ENABLED=true`, the Avatar Hero starts with the centred headline, description and enquiry CTA. On desktop, the copy moves to the left after 1.75 seconds and settles over 1.2 seconds. The guide starts to fade 650 milliseconds into that move. At widths below 1024px, the guide stacks under the copy. Reduced-motion mode displays the settled layout immediately.
 
-The preview displays a fictional portrait originally generated for the WeTrends prototype with OpenAI ImageGen. The local WebP is carried over from `d27e1f0:website/public/images/prototype/avatar-guide.webp`. It represents the static preview while voice is unavailable. The guide links to Services, Case studies and the existing enquiry section. The homepage places the optional analytics notice in the layout so its controls can coexist with the guide links.
+The preview displays a fictional portrait originally generated for the WeTrends prototype with OpenAI ImageGen. The local WebP is carried over from `d27e1f0:website/public/images/prototype/avatar-guide.webp`. It represents the static preview while voice is unavailable. The guide links to Services, Case studies and the existing enquiry section. The Avatar Hero places the optional analytics notice in the layout so its controls can coexist with the guide links.
 
 ---
 

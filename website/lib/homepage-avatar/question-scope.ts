@@ -9,15 +9,20 @@ function normalizeTopic(text: string) {
   return text.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+const servicesOverviewQuestions = [
+  /^(?:what|which) (?:kinds? of |types? of )?services? (?:(?:do you|can you|does wetrends|can wetrends|you|wetrends) (?:offer|provide|have)|(?:are|is) available)(?: here)?$/,
+  /^(?:what|which) (?:are|is) (?:your |wetrends |the )services?(?: available| offered| (?:that )?(?:you|wetrends) (?:offer|provide|have))?$/,
+  /^(?:what do you do|what does wetrends do|what can you help (?:me|us) with|what do you (?:offer|provide))$/,
+  /^(?:(?:list|show me|tell me about|give me an overview of) )?(?:all |the )?(?:wetrends |your )?services?(?: overview| offerings)?$/,
+];
+
 export function asksForServicesOverview(query: string) {
-  const normalized = normalizeTopic(query)
+  const normalized = normalizeTopic(query.replace(/\bwhat['’]s\b/gi, 'what is'))
     .replace(/^please /, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^tell me (?=(?:what|which) )/, '')
     .replace(/ please$/, '');
-  return /^(?:what|which) (?:kinds? of |types? of )?services? (?:(?:do you|does wetrends|you|wetrends) (?:offer|provide|have)|(?:are|is) available)(?: here)?$/.test(normalized) ||
-    /^(?:what do you do|what does wetrends do|what can you help (?:me|us) with|what do you (?:offer|provide))$/.test(normalized) ||
-    /^(?:(?:list|show me|tell me about) )?(?:all |the )?(?:wetrends |your )?services?(?: overview| offerings)?$/.test(normalized);
+  return servicesOverviewQuestions.some((question) => question.test(normalized));
 }
 
 export function mentionsTopic(text: string, labels: readonly string[]) {

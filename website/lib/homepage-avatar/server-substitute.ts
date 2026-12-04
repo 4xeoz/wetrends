@@ -79,7 +79,7 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
   if (pathname === `/v1/knowledge/groups/${SUBSTITUTE_KNOWLEDGE_GROUP_ID}/search` && request.method === 'POST') {
     const { query, limit } = await request.json();
     if (typeof query !== 'string' || (limit !== 9 && limit !== 20)) return Response.json({}, { status: 400 });
-    if (/^What services do you offer\b/i.test(query)) {
+    if (limit === 20 || /^What services do you offer\b/i.test(query)) {
       // A broad provider search can rank cases alongside services.
       return Response.json(approvedSources.slice().reverse().slice(0, limit).map((source) => ({
         documentId: substituteDocumentId(source.id),

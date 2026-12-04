@@ -274,24 +274,29 @@ async function main() {
     assert.match(await page.evaluate(() => window.avatarJourney.answers.at(-1)), /No approved information/);
     assert.equal(await clipboard.getByRole('link').count(), 0);
 
-    const servicesOverviewLookup = page.waitForResponse((response) =>
-      response.url() === `${origin}/api/homepage-avatar/resources/` &&
-      response.request().postDataJSON()?.correlationId === 'services-overview-turn');
-    await page.evaluate(() => window.avatarJourney.ask({
-      correlationId: 'services-overview-turn',
-      query: 'What services do you offer?',
-      candidateResourceIds: ['case:nopeca'],
-    }));
-    const servicesOverview = await (await servicesOverviewLookup).json();
-    assert.ok(Array.isArray(servicesOverview.evidence), 'The overview must return approved service evidence');
-    assert.deepEqual(servicesOverview.evidence.map(({ sourceId }) => sourceId).sort(), [
+    const expectedOverviewSources = [
       'public:events', 'public:photoshoots', 'service:animation', 'service:brand-identity',
       'service:content-strategy', 'service:social-media', 'service:video-production', 'service:web-design',
-    ]);
-    assert.equal(servicesOverview.facts, await page.evaluate(() => window.avatarJourney.answers.at(-1)));
-    assert.doesNotMatch(servicesOverview.facts, /No approved information|Nopeca/);
-    assert.deepEqual(servicesOverview.cards, []);
-    assert.equal(await clipboard.getByRole('link').count(), 0);
+    ];
+    for (const [correlationId, query] of [
+      ['services-overview-turn', 'What services do you offer?'],
+      ['services-overview-direct-turn', 'What are your services?'],
+      ['services-overview-request-turn', 'Could you give me an overview of your services?'],
+    ]) {
+      const lookup = page.waitForResponse((response) =>
+        response.url() === `${origin}/api/homepage-avatar/resources/` &&
+        response.request().postDataJSON()?.correlationId === correlationId);
+      await page.evaluate((turn) => window.avatarJourney.ask(turn), {
+        correlationId, query, candidateResourceIds: ['case:nopeca'],
+      });
+      const overview = await (await lookup).json();
+      assert.ok(Array.isArray(overview.evidence), `Approved overview evidence for: ${query}`);
+      assert.deepEqual(overview.evidence.map(({ sourceId }) => sourceId).sort(), expectedOverviewSources);
+      assert.equal(overview.facts, await page.evaluate(() => window.avatarJourney.answers.at(-1)));
+      assert.doesNotMatch(overview.facts, /No approved information|Nopeca/);
+      assert.deepEqual(overview.cards, []);
+      assert.equal(await clipboard.getByRole('link').count(), 0);
+    }
 
     await page.evaluate(() => window.avatarJourney.ask({
       correlationId: 'qualified-services-overview-turn',
