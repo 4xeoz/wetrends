@@ -38,6 +38,8 @@ The SDK's native Knowledge Tool completion event provides turn correlation and o
 
 Live validation uses an authorised, controlled loopback run and a saved Persona with the awaiting tool attached and published. Its English configuration, session duration cap, current indexed documents, provider retention and terminal session status are operator acceptance checks. The server-only gate checks `HOMEPAGE_AVATAR_MODE`, `HOMEPAGE_AVATAR_LIVE_GATE`, the exact loopback origin, `ANAM_API_KEY`, and the configured key, organisation, Persona and Knowledge Group. Configure `HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS` as a JSON array of `{ sourceId, documentId, sourceRevision }` for the exact current revisions verified retrievable in that group. An attempt uses one corpus revision. The gate reserves at most one live token attempt per server process. The browser uses a 120-second single-use token, and the server requests recording and transcripts disabled.
 
+Once the voice guide is ready, the browser ends the call after 60 seconds of silence from both sides. Set `NEXT_PUBLIC_HOMEPAGE_AVATAR_IDLE_TIMEOUT_MS` before starting the development server or building the site to override the duration in milliseconds. For the controlled lifecycle check, start the substitute server with this value set to `1500`, then run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-lifecycle.cjs`. The check covers disconnect, activity on both sides, missing speech-end events and leaving the homepage.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
