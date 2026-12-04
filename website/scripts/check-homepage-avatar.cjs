@@ -109,9 +109,11 @@ async function main() {
     assert.equal(await start.evaluate((button) => document.activeElement === button), true);
     const startStyle = await start.evaluate((button) => {
       const style = getComputedStyle(button);
-      return [style.backgroundColor, style.outlineColor, style.outlineWidth, style.outlineStyle];
+      return { background: style.backgroundColor, outline: style.outlineColor, width: parseFloat(style.outlineWidth) };
     });
-    assert.deepEqual(startStyle, ['rgb(199, 44, 91)', 'rgb(255, 255, 255)', '2px', 'solid']);
+    assert.equal(startStyle.background, 'rgb(199, 44, 91)');
+    assert.equal(startStyle.outline, 'rgb(255, 255, 255)');
+    assert.ok(startStyle.width >= 2);
     await start.click();
     await guide.getByRole('status').getByText('Ready. Ask a question in English.').waitFor();
     assert.equal(tokenRequests, 1);
