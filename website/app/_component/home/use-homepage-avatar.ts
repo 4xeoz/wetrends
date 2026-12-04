@@ -58,6 +58,14 @@ type Caption = {
   utteranceId?: string;
 };
 
+type CaptionTurn = { source: 'greeting' | 'typed'; correlationId?: string } | {
+  source: 'speech';
+  correlationId?: string;
+  visitorCaptionSeen: boolean;
+};
+
+type CaptionMessage = { turn: CaptionTurn; correlationId?: string };
+
 const emptyClipboard: ClipboardState = { result: null, dismissal: null };
 
 function canAutoOpenClipboard(result: ClipboardResult, dismissal: ClipboardState['dismissal']) {
@@ -101,10 +109,52 @@ type Attempt = {
   turn?: AvatarTurn;
   lastTypedSendAt: number;
   seenTurns: Set<string>;
-  seenTypedReplies: Set<string>;
+  captionTurn: CaptionTurn;
+  hasSupersededUnboundTyped: boolean;
+  captionCorrelations: Map<string, CaptionTurn>;
+  captionMessages: Map<string, CaptionMessage>;
   toolCalls: Set<string>;
   toolRequest?: AbortController;
 };
+
+function captionCorrelation(id?: string) {
+  return id && id !== 'unknown' && EVENT_ID_PATTERN.test(id) ? id : undefined;
+}
+
+function beginCaptionTurn(attempt: Attempt, turn: CaptionTurn) {
+  const previous = attempt.captionTurn;
+  if (previous.source === 'typed' && !previous.correlationId) attempt.hasSupersededUnboundTyped = true;
+  attempt.captionTurn = turn;
+  if (turn.correlationId) attempt.captionCorrelations.set(turn.correlationId, turn);
+}
+
+function acceptCaption(attempt: Attempt, role: string, id: string, correlationId: string | undefined) {
+  const turn = attempt.captionTurn;
+  const message = attempt.captionMessages.get(id);
+  const correlationTurn = correlationId ? attempt.captionCorrelations.get(correlationId) : undefined;
+  if ((message && message.turn !== turn) || (correlationTurn && correlationTurn !== turn)) return false;
+
+  const messageCorrelation = correlationId ?? message?.correlationId;
+  if (turn.source === 'speech') {
+    if (role === 'persona' && !turn.visitorCaptionSeen) return false;
+    if (!turn.correlationId && role === 'user' && !isTypedCorrelation(correlationId)) {
+      turn.correlationId = correlationId;
+    }
+    if (!turn.correlationId || messageCorrelation !== turn.correlationId) return false;
+    if (role === 'user') turn.visitorCaptionSeen = true;
+  } else if (turn.source === 'typed') {
+    if (role !== 'persona' || !isTypedCorrelation(messageCorrelation)) return false;
+    // The SDK has no send ID or caption timestamp to distinguish two outstanding typed questions.
+    if (turn.correlationId ? messageCorrelation !== turn.correlationId : attempt.hasSupersededUnboundTyped) return false;
+    turn.correlationId = messageCorrelation;
+  } else if (role !== 'persona') {
+    return false;
+  }
+
+  if (messageCorrelation) attempt.captionCorrelations.set(messageCorrelation, turn);
+  attempt.captionMessages.set(id, { turn, correlationId: messageCorrelation });
+  return true;
+}
 
 function stopMicrophone(stream: MediaStream) {
   for (const track of stream.getTracks()) track.stop();
@@ -303,6 +353,7 @@ export function useHomepageAvatar() {
     attempt.lastTypedSendAt = Math.max(attempt.lastTypedSendAt, startedAt, finishedAt);
     const turn: AvatarTurn = { source: 'typed', question: text, sendWindow };
     beginTurn(attempt, turn);
+    beginCaptionTurn(attempt, { source: 'typed' });
     // The SDK send has no delivery acknowledgement. Offer a retry when there is no observed reply.
     turn.replyTimer = window.setTimeout(() => {
       if (active.current !== attempt || attempt.turn !== turn) return;
@@ -338,7 +389,10 @@ export function useHomepageAvatar() {
       }),
       lastTypedSendAt: -Infinity,
       seenTurns: new Set(),
-      seenTypedReplies: new Set(),
+      captionTurn: { source: 'greeting' },
+      hasSupersededUnboundTyped: false,
+      captionCorrelations: new Map(),
+      captionMessages: new Map(),
       toolCalls: new Set(),
     };
     active.current = attempt;
@@ -422,16 +476,12 @@ export function useHomepageAvatar() {
         onAudioBlocked() {
           if (isCurrent() && !attempt.ready) setCanResumeAudio(true);
         },
-        onCaption({ role, id, utteranceId, content, correlationId }) {
-          if (!isCurrent() || !content) return;
-          if (role === 'persona' && isTypedCorrelation(correlationId)) {
-            const turn = attempt.turn;
-            const ongoingReply = attempt.seenTypedReplies.has(correlationId) || attempt.seenTurns.has(correlationId);
-            if (turn?.source === 'typed' && (turn.id ? turn.id === correlationId : !ongoingReply)) {
-              clearTypedReplyTimer(turn);
-              setTextSendStatus((current) => current === 'unanswered' ? null : current);
-            }
-            attempt.seenTypedReplies.add(correlationId);
+        onCaption({ role, id, utteranceId, content, correlationId, interrupted }) {
+          if (!isCurrent() || !content || interrupted ||
+            !acceptCaption(attempt, role, id, captionCorrelation(correlationId))) return;
+          if (attempt.captionTurn.source === 'typed') {
+            clearTypedReplyTimer(attempt.turn);
+            setTextSendStatus((current) => current === 'unanswered' ? null : current);
           }
           const speaker = role === 'user' ? 'You' : 'Guide';
           setCaption((previous) => {
@@ -457,6 +507,12 @@ export function useHomepageAvatar() {
             attempt.seenTurns.add(id);
           }
           beginTurn(attempt, knownId ? { source: 'speech', id } : undefined);
+          const previousCaptionTurn = attempt.captionTurn;
+          if (source === 'user-message' && previousCaptionTurn.source !== 'greeting') return;
+          if (!knownId && previousCaptionTurn.source === 'speech' && !previousCaptionTurn.correlationId) return;
+          beginCaptionTurn(attempt, {
+            source: 'speech', correlationId: knownId ? id : undefined, visitorCaptionSeen: false,
+          });
         },
         async findPublicResources(call, timestampUserAction) {
           const turn = attempt.turn;
@@ -474,6 +530,15 @@ export function useHomepageAvatar() {
             turn.id = call.correlationId;
             attempt.seenTurns.add(call.correlationId);
             clearTypedReplyTimer(turn);
+            const captionTurn = attempt.captionTurn;
+            const captionOwner = attempt.captionCorrelations.get(call.correlationId);
+            if (captionTurn.source === 'typed' && (!captionOwner || captionOwner === captionTurn)) {
+              if (captionTurn.correlationId && captionTurn.correlationId !== call.correlationId) {
+                setCaption({ speaker: 'You', text: turn.question });
+              }
+              captionTurn.correlationId = call.correlationId;
+              attempt.captionCorrelations.set(call.correlationId, captionTurn);
+            }
           } else if (turn.id !== call.correlationId) {
             return STALE_RESOURCE_RESULT;
           }

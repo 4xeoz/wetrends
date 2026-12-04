@@ -9,10 +9,12 @@ function installCaptionSubstitute() {
     value: async () => {
       window.microphoneRequests += 1;
       const microphone = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+      window.captionMicrophones.push(microphone);
       return { getTracks: () => [microphone] };
     },
   });
   window.microphoneRequests = 0;
+  window.captionMicrophones = [];
   window.captionSessions = [];
   window.sentQuestions = [];
   window.__wetrendsAvatarSubstitute = (callbacks, { attemptId }) => {
@@ -44,7 +46,7 @@ function installCaptionSubstitute() {
           window.rejectNextQuestion = false;
           throw new Error('Voice session is unavailable');
         }
-        window.sentQuestions.push({ sessionId, text });
+        window.sentQuestions.push({ sessionId, text, timestamp: new Date().toISOString() });
       },
       async stop() {
         clearInterval(timer);
@@ -56,10 +58,30 @@ function installCaptionSubstitute() {
 }
 
 async function emitCaption(page, event, session = 0) {
-  await page.evaluate(({ caption, index }) => window.captionSessions[index].onCaption(caption), {
+  await page.evaluate(({ caption, index }) => {
+    const callbacks = window.captionSessions[index];
+    if (caption.role === 'user' && caption.correlationId && caption.correlationId !== 'unknown') {
+      callbacks.onUserTurn(caption.correlationId, 'user-message');
+    }
+    callbacks.onCaption(caption);
+  }, {
     caption: { endOfSpeech: false, interrupted: false, ...event },
     index: session,
   });
+}
+
+function lookUpResources(page, correlationId) {
+  return page.evaluate((id) => {
+    const { sessionId, text, timestamp } = window.sentQuestions.at(-1);
+    return window.captionSessions.at(-1).findPublicResources({
+      sessionId, correlationId: id, toolCallId: `caption-tool-${id}`,
+      query: text, candidateResourceIds: ['case:nopeca'],
+    }, timestamp);
+  }, correlationId);
+}
+
+function startSpeaking(page, correlationId) {
+  return page.evaluate((id) => window.captionSessions[0].onUserTurn(id, 'speech-start'), correlationId);
 }
 
 async function openGuide(browser, viewport) {
@@ -81,6 +103,11 @@ async function openGuide(browser, viewport) {
 
 function settleScroll(page) {
   return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function assertCaption(page, captions, words) {
+  await settleScroll(page);
+  assert.equal(await captions.getByText(words, { exact: true }).isVisible(), true, await captions.textContent());
 }
 
 async function visitorSendsFromTheVideo(browser) {
@@ -131,17 +158,21 @@ async function stableCaptions(browser) {
         assert.deepEqual(await Promise.all([captions.boundingBox(), close.boundingBox(), guide.boundingBox()]), bounds);
       };
 
-      await emitCaption(page, { role: 'user', id: 'visitor-1', content: 'Do you design education websites?' });
+      await startSpeaking(page, 'design-question');
+      await emitCaption(page, {
+        role: 'user', id: 'visitor-1', correlationId: 'design-question', content: 'Do you design education websites?',
+      });
       await captions.getByText('You', { exact: true }).waitFor();
       await captions.getByText('Do you design education websites?', { exact: true }).waitFor();
       await assertStable();
 
-      await emitCaption(page, { role: 'persona', id: 'guide-1', utteranceId: 'answer-1', content: 'Yes,' });
+      const firstAnswer = { role: 'persona', id: 'guide-1', correlationId: 'design-question', utteranceId: 'answer-1' };
+      await emitCaption(page, { ...firstAnswer, content: 'Yes,' });
       await captions.getByText('Guide', { exact: true }).waitFor();
       await captions.getByText('Yes,', { exact: true }).waitFor();
       const latestWords = 'The latest words.';
       const longCaption = ' WeTrends designs websites for education clients and offers services across website design, content, and development.'.repeat(4) + ' ' + latestWords;
-      await emitCaption(page, { role: 'persona', id: 'guide-1', utteranceId: 'answer-1', content: longCaption });
+      await emitCaption(page, { ...firstAnswer, content: longCaption });
       const words = captions.getByText('Yes,' + longCaption, { exact: true });
       await words.waitFor();
       await assertStable();
@@ -155,11 +186,12 @@ async function stableCaptions(browser) {
         return newestText.top >= viewport.top && newestText.bottom <= viewport.bottom;
       }, latestWords), true);
 
-      await emitCaption(page, { role: 'persona', id: 'guide-1', utteranceId: 'answer-2', content: 'Here is an example.' });
+      const continuation = { ...firstAnswer, utteranceId: 'answer-2' };
+      await emitCaption(page, { ...continuation, content: 'Here is an example.' });
       await captions.getByText('Here is an example.', { exact: true }).waitFor();
       assert.equal(await captions.getByText('You', { exact: true }).count(), 0);
       assert.equal(await captions.getByText('Yes,', { exact: false }).count(), 0);
-      await emitCaption(page, { role: 'persona', id: 'guide-1', utteranceId: 'answer-2', content: '', endOfSpeech: true });
+      await emitCaption(page, { ...continuation, content: '', endOfSpeech: true });
       await assertStable();
       assert.equal(await captions.getByText('Here is an example.', { exact: true }).isVisible(), true);
       await close.click();
@@ -176,10 +208,15 @@ async function visitorSwitchesBetweenSpeechAndText(browser) {
     const input = guide.getByRole('textbox', { name: 'Type a question' });
     const send = guide.getByRole('button', { name: 'Send', exact: true });
     await input.waitFor({ timeout: 3_000 });
-    await emitCaption(page, { role: 'user', id: 'voice-1', content: 'What does WeTrends do?' });
+    await startSpeaking(page, 'services-question');
+    await emitCaption(page, {
+      role: 'user', id: 'voice-1', correlationId: 'services-question', content: 'What does WeTrends do?',
+    });
     await captions.getByText('What does WeTrends do?', { exact: true }).waitFor();
     await captions.getByText('You', { exact: true }).waitFor();
-    await emitCaption(page, { role: 'persona', id: 'answer-1', content: 'We design websites.' });
+    await emitCaption(page, {
+      role: 'persona', id: 'answer-1', correlationId: 'services-question', content: 'We design websites.',
+    });
     await captions.getByText('We design websites.', { exact: true }).waitFor();
 
     await input.fill('   ');
@@ -195,10 +232,16 @@ async function visitorSwitchesBetweenSpeechAndText(browser) {
     await captions.getByText('You', { exact: true }).waitFor();
     assert.equal(await input.inputValue(), '');
 
-    await emitCaption(page, { role: 'persona', id: 'answer-2', content: 'We have an education case study.' });
+    await emitCaption(page, {
+      role: 'persona', id: 'answer-2', correlationId: 'external::aaaaaaaa-0000-4000-8000-000000000003',
+      content: 'We have an education case study.',
+    });
     await captions.getByText('We have an education case study.', { exact: true }).waitFor();
     await captions.getByText('Guide', { exact: true }).waitFor();
-    await emitCaption(page, { role: 'user', id: 'voice-2', content: 'Can you tell me more?' });
+    await startSpeaking(page, 'follow-up-question');
+    await emitCaption(page, {
+      role: 'user', id: 'voice-2', correlationId: 'follow-up-question', content: 'Can you tell me more?',
+    });
     await captions.getByText('Can you tell me more?', { exact: true }).waitFor();
     await captions.getByText('You', { exact: true }).waitFor();
 
@@ -215,6 +258,138 @@ async function visitorSwitchesBetweenSpeechAndText(browser) {
     await page.close();
   }
   console.log('PASS one microphone and Voice session support speech, keyboard text and speech again');
+}
+
+async function voiceInterruptionFreezesPreviousCaption(browser) {
+  const { page, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const visibleCaption = (words) => assertCaption(page, captions, words);
+  const oldAnswer = {
+    role: 'persona', id: 'first-answer', utteranceId: 'opening',
+    correlationId: 'first-spoken-question', content: 'I can help with a website.',
+  };
+  try {
+    await emitCaption(page, { role: 'persona', id: 'greeting', content: 'Hello, I am the WeTrends guide.' });
+    await visibleCaption('Hello, I am the WeTrends guide.');
+    await startSpeaking(page, 'first-spoken-question');
+    await emitCaption(page, { role: 'persona', id: 'greeting', content: ' Good to meet you.' });
+    await visibleCaption('Hello, I am the WeTrends guide.');
+
+    await emitCaption(page, { role: 'user', id: 'first-visitor', correlationId: 'first-spoken-question', content: 'What can you do?' });
+    await visibleCaption('What can you do?');
+    await emitCaption(page, oldAnswer);
+    await visibleCaption(oldAnswer.content);
+    await startSpeaking(page, 'second-spoken-question');
+    await startSpeaking(page, 'second-spoken-question');
+    await emitCaption(page, { ...oldAnswer, content: ' Here are the details.' });
+    await emitCaption(page, {
+      ...oldAnswer, id: 'delayed-tool-reply', utteranceId: 'tool-continuation', content: 'I found an old case study.',
+    });
+    await emitCaption(page, {
+      role: 'user', id: 'first-visitor', correlationId: 'first-spoken-question', content: ' continued.',
+    });
+    await emitCaption(page, {
+      role: 'persona', id: 'early-reply', correlationId: 'second-spoken-question', content: 'Early reply.',
+    });
+    await visibleCaption(oldAnswer.content);
+
+    await emitCaption(page, {
+      role: 'user', id: 'second-visitor', correlationId: 'second-spoken-question', content: 'Can you design a shop?',
+    });
+    await visibleCaption('Can you design a shop?');
+    const answer = {
+      role: 'persona', id: 'second-answer', correlationId: 'second-spoken-question', content: 'We can design a shop.',
+    };
+    await emitCaption(page, answer);
+    await emitCaption(page, { ...answer, content: '', endOfSpeech: true });
+    await emitCaption(page, { ...answer, content: 'Discarded audio.', endOfSpeech: true, interrupted: true });
+    await visibleCaption(answer.content);
+    await close.click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS voice onset freezes the old caption until new visitor speech appears');
+}
+
+async function voiceOnsetWithoutCorrelationKeepsCaptionFrozen(browser) {
+  const { page, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const visibleCaption = (words) => assertCaption(page, captions, words);
+  const oldAnswer = {
+    role: 'persona', id: 'initial-answer', correlationId: 'earlier-speech', content: 'We build websites.',
+  };
+  try {
+    // A recognised USER event also establishes the first turn if no onset was published.
+    await emitCaption(page, {
+      role: 'user', id: 'initial-visitor', correlationId: 'earlier-speech', content: 'What do you do?',
+    });
+    await visibleCaption('What do you do?');
+    await emitCaption(page, oldAnswer);
+    await visibleCaption(oldAnswer.content);
+
+    await startSpeaking(page, 'unknown');
+    await emitCaption(page, { ...oldAnswer, correlationId: undefined, content: ' Here is our old reply.' });
+    await emitCaption(page, {
+      role: 'user', id: 'delayed-user-transcript', correlationId: 'earlier-speech', content: 'More old words.',
+    });
+    await emitCaption(page, { role: 'persona', id: 'unowned-answer', content: 'No turn ID.' });
+    await emitCaption(page, { role: 'user', id: 'unowned-user', correlationId: 'unknown', content: 'No speech turn ID.' });
+    await visibleCaption(oldAnswer.content);
+
+    const currentSpeech = {
+      role: 'user', id: 'new-visitor', correlationId: 'speech-after-unknown-onset', content: 'Do you make',
+    };
+    await emitCaption(page, currentSpeech);
+    await emitCaption(page, { ...currentSpeech, correlationId: undefined, content: ' online shops?' });
+    await visibleCaption('Do you make online shops?');
+    await emitCaption(page, {
+      role: 'persona', id: 'new-reply', correlationId: 'speech-after-unknown-onset', content: 'Yes, we do.',
+    });
+    await visibleCaption('Yes, we do.');
+    await close.click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS unknown voice onset waits for attributable visitor words and ignores late captions');
+}
+
+async function typedQuestionSupersedesPreviousCaptions(browser) {
+  const { page, guide, captions, close } = await openGuide(browser, { width: 1440, height: 900 });
+  const input = guide.getByRole('textbox', { name: 'Type a question' });
+  const visibleCaption = (words) => assertCaption(page, captions, words);
+  const speech = {
+    role: 'user', id: 'visitor-question', correlationId: 'spoken-question', content: 'Do you design websites?',
+  };
+  const oldAnswer = {
+    role: 'persona', id: 'earlier-answer', correlationId: 'spoken-question', content: 'Yes, we do.',
+  };
+  try {
+    await startSpeaking(page, speech.correlationId);
+    await emitCaption(page, speech);
+    await emitCaption(page, oldAnswer);
+    await visibleCaption(oldAnswer.content);
+
+    const question = 'Could you show me an education website case study?';
+    await input.fill(question);
+    await input.press('Enter');
+    await visibleCaption(question);
+    await emitCaption(page, { ...speech, content: ' Is there a website?' });
+    await emitCaption(page, { ...oldAnswer, utteranceId: 'earlier-tool-result', content: 'An old case study.' });
+    await visibleCaption(question);
+
+    const correlationId = 'external::aaaaaaaa-0000-4000-8000-000000000004';
+    const answer = { role: 'persona', id: 'education-reply', correlationId, utteranceId: 'before-tool' };
+    await emitCaption(page, { ...answer, content: 'Let me check.' });
+    await visibleCaption('Let me check.');
+    assert.match(await lookUpResources(page, correlationId), /Nopeca/);
+    await emitCaption(page, { ...answer, utteranceId: 'after-tool', content: 'Nopeca' });
+    await emitCaption(page, { ...answer, utteranceId: 'after-tool', content: ' is an example.' });
+    await visibleCaption('Nopeca is an example.');
+    await emitCaption(page, { ...oldAnswer, content: ' A final late fragment.' });
+    await visibleCaption('Nopeca is an example.');
+    await close.click();
+  } finally {
+    await page.close();
+  }
+  console.log('PASS typed questions keep old captions out and allow the current tool continuation');
 }
 
 async function visitorCanRetryAnUnansweredQuestion(browser) {
@@ -250,8 +425,15 @@ async function visitorCanRetryAnUnansweredQuestion(browser) {
 
     await input.press('Enter');
     await emitCaption(page, {
-      role: 'persona', id: 'new-answer',
+      role: 'persona', id: 'unverified-answer',
       correlationId: 'external::aaaaaaaa-0000-4000-8000-000000000002',
+      content: 'A first fragment could belong to the earlier send.',
+    });
+    await assertCaption(page, captions, question);
+    const currentCorrelation = 'external::aaaaaaaa-0000-4000-8000-000000000009';
+    assert.match(await lookUpResources(page, currentCorrelation), /Nopeca/);
+    await emitCaption(page, {
+      role: 'persona', id: 'new-answer', correlationId: currentCorrelation,
       content: 'There is a relevant example.',
     });
     await captions.getByText('There is a relevant example.', { exact: true }).waitFor();
@@ -334,7 +516,9 @@ async function captionsTravelWithVoiceSession(browser) {
 async function captionsClearWithVoiceSession(browser) {
   const { page, guide, captions, start, close } = await openGuide(browser, { width: 1440, height: 900 });
   const input = guide.getByRole('textbox', { name: 'Type a question' });
-  const say = (text, index) => emitCaption(page, { role: 'user', id: 'visitor', content: text }, index);
+  const say = (text, index) => emitCaption(page, {
+    role: 'user', id: 'visitor', correlationId: 'visitor-question', content: text,
+  }, index);
   try {
     await say('First session.');
     await captions.getByText('First session.', { exact: true }).waitFor();
@@ -342,6 +526,7 @@ async function captionsClearWithVoiceSession(browser) {
     await close.click();
     await input.waitFor({ state: 'hidden' });
     await captions.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.captionMicrophones[0].readyState), 'ended');
 
     await say('Caption after closure.');
     await start.click();
@@ -359,8 +544,9 @@ async function captionsClearWithVoiceSession(browser) {
     await page.evaluate(() => window.captionSessions[1].onClosed());
     await input.waitFor({ state: 'hidden' });
     await captions.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.captionMicrophones[1].readyState), 'ended');
     await say('Caption after disconnect.', 1);
-    await start.click();
+    await guide.getByRole('button', { name: 'Try again', exact: true }).click();
     await captions.waitFor();
     assert.equal((await captions.textContent()).trim(), '');
     assert.equal(await input.inputValue(), '');
@@ -389,6 +575,9 @@ async function captionsClearWithVoiceSession(browser) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    await voiceInterruptionFreezesPreviousCaption(browser);
+    await typedQuestionSupersedesPreviousCaptions(browser);
+    await voiceOnsetWithoutCorrelationKeepsCaptionFrozen(browser);
     await visitorSendsFromTheVideo(browser);
     await visitorCanRetryAnUnansweredQuestion(browser);
     await visitorSwitchesBetweenSpeechAndText(browser);
