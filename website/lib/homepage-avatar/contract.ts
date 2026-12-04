@@ -2,6 +2,7 @@ export const AVATAR_SESSION_PATH = '/api/homepage-avatar/session/';
 export const AVATAR_RESOURCES_PATH = '/api/homepage-avatar/resources/';
 export const PUBLIC_RESOURCES_TOOL = 'find_public_resources';
 export const NO_RESOURCE_FACTS = 'No approved information was found for this question. Say what is missing and offer the existing WeTrends enquiry route if helpful.';
+export const STALE_RESOURCE_RESULT = 'Discard this search result and continue with the current question.';
 export const SESSION_TOKEN_LIFETIME_SECONDS = 120;
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,5 +34,5 @@ export type ResourceCard = {
 export type ResourceResolution = {
   facts: string;
   cards: ResourceCard[];
-  evidence: { sourceId: string; sourceRevision: string };
+  evidence: { sourceId: string; sourceRevision: string }[];
 };

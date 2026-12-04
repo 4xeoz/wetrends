@@ -5,6 +5,7 @@ import { SESSION_TOKEN_LIFETIME_SECONDS, UUID_PATTERN, type ResourceResolution }
 import type { AvatarAttempt } from './server-attempts';
 import type { AvatarConfig } from './server-config';
 import { respondAsAnam } from './server-substitute';
+import type { PublicSource } from './source-projection';
 
 const ANAM_ORIGIN = 'https://api.anam.ai';
 const tokenResponse = z.object({ sessionToken: z.string().min(1).max(8192) });
@@ -17,10 +18,13 @@ const sessionResponse = z.object({
   endTime: z.string().nullable(),
   exitStatus: z.string().nullable(),
 });
-const searchResponse = z.array(z.object({
+const searchHit = z.object({
   documentId: z.string().regex(UUID_PATTERN),
   content: z.string(),
-})).max(20);
+});
+const searchResponse = z.array(z.unknown()).max(20);
+const KNOWLEDGE_SEARCH_HIT_LIMIT = 9;
+const MAX_RESOLVED_SOURCES = 3;
 const MIN_SUBSTANTIVE_PASSAGE_LENGTH = 24;
 
 function normalizePassage(text: string) {
@@ -99,33 +103,59 @@ export async function findPublicResource(
   attempt.resourceSearches += 1;
 
   const session = await verifyAvatarSession(config, attempt, sessionId, signal);
-  if (!session || session.endTime || session.exitStatus || attempt.closing ||
+  if (!session || session.endTime !== null || session.exitStatus !== null || attempt.closing ||
     (attempt.verifiedSessionId && attempt.verifiedSessionId !== session.id)) return null;
   attempt.verifiedSessionId = session.id;
 
   const response = await requestAnam(config, attempt, `/v1/knowledge/groups/${attempt.knowledgeGroupId}/search`, signal, {
     query,
-    limit: 3,
+    limit: KNOWLEDGE_SEARCH_HIT_LIMIT,
   });
   if (!response.ok) return null;
   const parsed = searchResponse.safeParse(await response.json());
   if (!parsed.success || attempt.closing || signal.aborted || Date.now() >= attempt.expiresAt) return null;
 
-  for (const result of parsed.data) {
-    const source = config.corpus.sourcesByDocument.get(result.documentId.toLowerCase());
+  const passagesBySource = new Map<PublicSource, Set<string>>();
+  for (const hit of parsed.data) {
+    const candidate = searchHit.safeParse(hit);
+    if (!candidate.success) continue;
+    const source = config.corpus.sourcesByDocument.get(candidate.data.documentId.toLowerCase());
     if (!source) continue;
-    const retrieved = normalizePassage(result.content);
-    const matchingPassages = source.factPassages.filter((passage) => {
+    const retrieved = normalizePassage(candidate.data.content);
+    const passages = passagesBySource.get(source) ?? new Set<string>();
+    for (const passage of source.factPassages) {
       const approved = normalizePassage(passage);
-      return approved.length >= MIN_SUBSTANTIVE_PASSAGE_LENGTH && retrieved.includes(approved);
-    });
-    const facts = matchingPassages.join('\n\n');
+      if (approved.length >= MIN_SUBSTANTIVE_PASSAGE_LENGTH && retrieved.includes(approved)) passages.add(passage);
+    }
+    if (passages.size > 0) passagesBySource.set(source, passages);
+  }
+
+  const candidates = new Set(candidateResourceIds);
+  const sourcesWithCards = [];
+  const sourcesWithoutCards = [];
+  for (const [source, passages] of passagesBySource) {
+    const facts = source.factPassages.filter((passage) => passages.has(passage)).join('\n\n');
     if (!facts || !source.matchesQuery(query, facts)) continue;
-    return {
+    const card = candidates.has(source.id) ? source.card : undefined;
+    const result = {
       facts,
-      cards: source.card && candidateResourceIds.includes(source.id) ? [source.card] : [],
+      card,
       evidence: { sourceId: source.id, sourceRevision: source.revision },
     };
+    if (card) sourcesWithCards.push(result);
+    else sourcesWithoutCards.push(result);
   }
-  return null;
+
+  const resolved = sourcesWithCards.concat(sourcesWithoutCards).slice(0, MAX_RESOLVED_SOURCES);
+  if (resolved.length === 0) return null;
+
+  const currentSession = await verifyAvatarSession(config, attempt, sessionId, signal);
+  if (!currentSession || currentSession.endTime !== null || currentSession.exitStatus !== null ||
+    attempt.closing || signal.aborted || Date.now() >= attempt.expiresAt) return null;
+
+  return {
+    facts: resolved.map(({ facts }) => facts).join('\n\n'),
+    cards: resolved.flatMap(({ card }) => card ? [card] : []),
+    evidence: resolved.map(({ evidence }) => evidence),
+  };
 }
