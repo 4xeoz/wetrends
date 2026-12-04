@@ -286,6 +286,15 @@
 .preview[data-avatar-placement='contact'] .guideComposer input { padding-inline: 6px; }
 .preview[data-avatar-placement='contact'] .guideComposer button { padding-inline: 7px; }
 
+@media (max-width: 360px) {
+  .preview[data-avatar-placement='contact'][data-avatar-ready='true'] .guideContent {
+    column-gap: 4px;
+    padding-inline: 4px;
+  }
+
+  .preview[data-avatar-placement='contact'] .guideComposer { column-gap: 4px; }
+}
+
 .preview[data-avatar-ready='false'] .voiceAction {
   margin-top: 8px;
   border-radius: 999px;
