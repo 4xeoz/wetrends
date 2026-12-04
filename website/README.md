@@ -42,6 +42,10 @@ Live validation uses an authorised, controlled loopback run and a saved Persona 
 
 Once the voice guide is ready, the browser ends the call after 60 seconds of silence from both sides. Set `NEXT_PUBLIC_HOMEPAGE_AVATAR_IDLE_TIMEOUT_MS` before starting the development server or building the site to override the duration in milliseconds. For the controlled lifecycle check, start the substitute server with this value set to `1500`, then run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-lifecycle.cjs`. The check covers disconnect, activity on both sides, missing speech-end events and leaving the homepage.
 
+The connection timer starts after the browser grants microphone access. It defaults to 15 seconds. Set `HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS` to an integer in milliseconds from 1 to 120,000 to override it. To exercise cancellation and timeout with the substitute, start the loopback server with `HOMEPAGE_AVATAR_CONNECTION_TIMEOUT_MS=1200` and run `HOMEPAGE_AVATAR_TEST_ORIGIN=http://127.0.0.1:3000 node scripts/check-homepage-avatar-startup.cjs`. To check discovery without a browser session ID, run the script with `delayedList` or `fuzzyList` against a substitute server started with the matching `HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE` value `delayed-list` or `fuzzy-list`.
+
+The browser releases local media immediately. The close response reports `terminal` only after the exact provider session returns both an end time and an exit status. Other results identify a session that requires an operator stop, an unconfirmed end or identity, an unavailable provider, or an attempt for which no session was observed. The live app reads by default. Set `HOMEPAGE_AVATAR_ANAM_ALLOW_STOP=true` only for a controlled run with an explicitly authorised Sessions Write key. The reconciliation window and attempt records are bounded to the running local process.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

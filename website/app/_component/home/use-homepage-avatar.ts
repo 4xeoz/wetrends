@@ -4,14 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
-  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS, STALE_RESOURCE_RESULT, UUID_PATTERN,
+  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
+  STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
   type AvatarSession, type ResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
 
-const CONNECTION_TIMEOUT_MS = 15_000;
-
 export type HomepageAvatarState = 'preview' | 'permission' | 'connecting' | 'ready' | 'denied' |
-  'capacity' | 'timeout' | 'unavailable' | 'ended' | 'disconnected' | 'idle';
+  'capacity' | 'timeout' | 'unavailable' | 'cancelled' | 'ended' | 'disconnected' | 'idle';
 
 type Attempt = {
   video: HTMLVideoElement;
@@ -73,7 +72,8 @@ function releaseAttempt(attempt: Attempt) {
 }
 
 export function useHomepageAvatar() {
-  const [available, setAvailable] = useState(false);
+  const [connectionTimeoutMs, setConnectionTimeoutMs] = useState<number | null>(null);
+  const available = connectionTimeoutMs !== null;
   const [state, setState] = useState<HomepageAvatarState>('preview');
   const [canResumeAudio, setCanResumeAudio] = useState(false);
   const [cards, setCards] = useState<ResourceCard[]>([]);
@@ -97,7 +97,9 @@ export function useHomepageAvatar() {
     void fetch(AVATAR_SESSION_PATH, { cache: 'no-store', signal: availability.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((result) => {
-        if (!availability.signal.aborted) setAvailable(result?.available === true);
+        if (!availability.signal.aborted && result?.available === true) {
+          setConnectionTimeoutMs(avatarConnectionTimeoutMs(result.connectionTimeoutMs));
+        }
       })
       .catch(() => {
         // The static preview and fallback links remain available.
@@ -113,7 +115,7 @@ export function useHomepageAvatar() {
   }, [finish]);
 
   async function start() {
-    if (active.current || !available || !videoSlot.current) return;
+    if (active.current || connectionTimeoutMs === null || !videoSlot.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setState('unavailable');
       return;
@@ -146,15 +148,22 @@ export function useHomepageAvatar() {
         return;
       }
       attempt.microphone = microphone;
+      const deadline = performance.now() + connectionTimeoutMs;
+      const canConnect = () => {
+        if (!isCurrent()) return false;
+        if (performance.now() < deadline) return true;
+        finish('timeout');
+        return false;
+      };
       attempt.idle.useVisitorAudio(microphone);
       attempt.connectionTimer = window.setTimeout(() => {
         if (isCurrent()) finish('timeout');
-      }, CONNECTION_TIMEOUT_MS);
+      }, connectionTimeoutMs);
       setState('connecting');
 
       const response = await fetch(AVATAR_SESSION_PATH, { method: 'POST', signal: attempt.abort.signal });
       if (!response.ok) {
-        if (isCurrent()) finish(response.status === 429 ? 'capacity' : 'unavailable');
+        if (canConnect()) finish(response.status === 429 ? 'capacity' : 'unavailable');
         return;
       }
 
@@ -165,7 +174,7 @@ export function useHomepageAvatar() {
         return;
       }
       attempt.attemptId = session.attemptId;
-      if (!isCurrent()) {
+      if (!canConnect()) {
         notifyAttemptClosed(attempt);
         return;
       }
@@ -181,7 +190,7 @@ export function useHomepageAvatar() {
           if (!isCurrent()) notifyAttemptClosed(attempt);
         },
         onReady(id) {
-          if (!isCurrent() || attempt.ready || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
+          if (attempt.ready || !canConnect() || !UUID_PATTERN.test(id) || attempt.sessionId !== id ||
             attempt.provider?.getSessionId() !== id) return;
           attempt.ready = true;
           window.clearTimeout(attempt.connectionTimer);
@@ -249,7 +258,7 @@ export function useHomepageAvatar() {
         },
       });
       attempt.provider = provider;
-      if (!isCurrent()) {
+      if (!canConnect()) {
         stopProvider(attempt);
         return;
       }
@@ -274,7 +283,7 @@ export function useHomepageAvatar() {
     cards,
     videoSlot,
     start,
-    close: () => finish('ended'),
+    close: () => finish(active.current?.ready ? 'ended' : 'cancelled'),
     resumeAudio: () => {
       const attempt = active.current;
       attempt?.idle.resume();

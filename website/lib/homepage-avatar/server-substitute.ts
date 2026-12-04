@@ -6,9 +6,12 @@ import { initialResource } from './initial-resource';
 import type { ActiveSourceBinding } from './active-corpus';
 import type { AvatarAttempt } from './server-attempts';
 
+type SessionFixture = { stopTime?: string; readsAfterStop: number };
+const observedSessions = new WeakMap<AvatarAttempt, SessionFixture>();
+const listReads = new WeakMap<AvatarAttempt, number>();
+
 const WEB_DESIGN_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000005';
 const NOPECA_DOCUMENT_ID = 'aaaaaaaa-0000-4000-8000-000000000006';
-const endedDuringSearch = new WeakSet<AvatarAttempt>();
 
 export function substituteSourceBindings(): ActiveSourceBinding[] {
   return [
@@ -26,8 +29,19 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({}, { status: 401 });
   }
 
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
+  const listFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE;
   const clipboardFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO === 'clipboard';
+  const providerId = listFixture === 'delayed-list' || listFixture === 'fuzzy-list'
+    ? (attempt.id.startsWith('a') ? 'b' : 'a') + attempt.id.slice(1)
+    : attempt.id;
+  const identity = {
+    id: providerId,
+    clientLabel: attempt.label,
+    personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
+    apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
+    organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
+  };
   if (pathname === '/v1/auth/session-token' && request.method === 'POST') {
     const body = await request.json();
     const expected = {
@@ -41,16 +55,39 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
     return Response.json({ sessionToken: `substitute-only.${attempt.id}` });
   }
 
-  if (pathname === `/v1/sessions/${attempt.id}` && request.method === 'GET') {
+  if (pathname === '/v1/sessions' && request.method === 'GET') {
+    if (searchParams.get('search') !== attempt.label || searchParams.get('apiKeyId') !== attempt.apiKeyId ||
+      searchParams.get('personaId') !== attempt.personaId ||
+      searchParams.get('from') !== new Date(attempt.createdAt).toISOString()) {
+      return Response.json({}, { status: 400 });
+    }
+    const reads = (listReads.get(attempt) ?? 0) + 1;
+    listReads.set(attempt, reads);
+    const data = [];
+    if (listFixture === 'delayed-list' && reads > 1) data.push(identity);
+    if (listFixture === 'fuzzy-list') data.push({ ...identity, clientLabel: `other-${attempt.label}` });
+    return Response.json({ data, meta: { total: data.length, next: null } });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}` && request.method === 'GET') {
+    let session = observedSessions.get(attempt);
+    if (!session) {
+      session = { readsAfterStop: 0 };
+      observedSessions.set(attempt, session);
+    }
+    if (session.stopTime) session.readsAfterStop += 1;
     return Response.json({
-      id: attempt.id,
-      clientLabel: `wetrends-homepage-${attempt.id}`,
-      personaId: 'aaaaaaaa-0000-4000-8000-000000000003',
-      apiKeyId: 'aaaaaaaa-0000-4000-8000-000000000001',
-      organizationId: 'aaaaaaaa-0000-4000-8000-000000000002',
-      endTime: endedDuringSearch.has(attempt) ? '2026-12-04T00:00:00Z' : null,
-      exitStatus: endedDuringSearch.has(attempt) ? 'CLOSED_BY_ENGINE' : null,
+      ...identity,
+      endTime: session.readsAfterStop ? session.stopTime : null,
+      exitStatus: session.readsAfterStop > 1 ? 'CLOSED_BY_ENGINE' : null,
     });
+  }
+
+  if (pathname === `/v1/sessions/${providerId}/stop` && request.method === 'POST') {
+    const session = observedSessions.get(attempt);
+    if (!session) return Response.json({}, { status: 409 });
+    session.stopTime ??= new Date().toISOString();
+    return Response.json({});
   }
 
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
@@ -77,7 +114,11 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
         chunkIndex: 0,
         metadata: {},
       };
-      if (clipboardFixture && /\bbefore this session ends\b/i.test(query)) endedDuringSearch.add(attempt);
+      const session = observedSessions.get(attempt);
+      if (clipboardFixture && session && /\bbefore this session ends\b/i.test(query)) {
+        session.stopTime = new Date().toISOString();
+        session.readsAfterStop = 1;
+      }
       if (clipboardFixture && /\beducation clients\b/i.test(query)) {
         return Response.json([nopecaHit, { ...nopecaHit, chunkIndex: 1 }, webDesignHit]);
       }
