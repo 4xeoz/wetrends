@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import AvatarClipboard from './avatar-clipboard';
 import { useHomepageAvatar, type HomepageAvatarState } from './use-homepage-avatar';
+import { useHomepageAvatarPlacement } from './use-homepage-avatar-placement';
 import styles from './hero.module.css';
 
 const voiceStatus: Record<HomepageAvatarState, string> = {
@@ -25,57 +26,68 @@ const voiceStatus: Record<HomepageAvatarState, string> = {
 
 export default function HeroAvatarPreview() {
   const guide = useHomepageAvatar();
+  const { heroSlot, surface } = useHomepageAvatarPlacement();
   const starting = guide.state === 'permission' || guide.state === 'connecting';
   const active = starting || guide.state === 'ready';
   const actionLabel = starting ? 'Cancel voice guide' : active ? 'Close voice guide' : 'Start voice guide';
 
   return (
-    <section className={styles.preview} aria-labelledby="homepage-ai-guide-title">
-      <h2 id="homepage-ai-guide-title" className={styles.previewTitle}>
-        <Sparkles aria-hidden="true" size={17} />
-        WeTrends AI guide
-      </h2>
-      <div className={styles.guideMedia}>
-        <Image
-          src="/images/homepage-avatar-guide.webp"
-          alt=""
-          width={1040}
-          height={694}
-          priority
-          className={styles.portrait}
-          sizes="(min-width: 1472px) 640px, (min-width: 1024px) 45vw, (min-width: 640px) 608px, 90vw"
-        />
-        <div
-          className={`${styles.videoSlot} ${guide.state === 'ready' ? styles.videoReady : ''}`}
-          ref={guide.videoSlot}
-          aria-hidden="true"
-        />
-      </div>
-      <p className={styles.previewStatus} role="status">
-        <span>{voiceStatus[guide.available || guide.state === 'corpus-changed' ? guide.state : 'unavailable']}</span>
-      </p>
-      {guide.available && (
-        <>
-          {!active && (
-            <p className={styles.guideDisclosure}>
-              Anam processes your microphone audio so the AI guide can respond. Recording and transcripts are disabled.{' '}
-              <Link href="/privacy/">Privacy notice</Link>
-            </p>
-          )}
-          <div className={styles.guideControls}>
-            <button type="button" onClick={active ? guide.close : guide.start}>
-              {actionLabel}
-            </button>
-            {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
+    <div className={styles.guideSlot}>
+      <div ref={heroSlot} className={styles.guideReveal}>
+        <section
+          ref={surface}
+          className={styles.preview}
+          aria-labelledby="homepage-ai-guide-title"
+          data-avatar-placement="hero"
+          data-avatar-active={active}
+        >
+          <h2 id="homepage-ai-guide-title" className={styles.previewTitle}>
+            <Sparkles aria-hidden="true" size={17} />
+            WeTrends AI guide
+          </h2>
+          <div className={styles.guideMedia}>
+            <Image
+              src="/images/homepage-avatar-guide.webp"
+              alt=""
+              width={1040}
+              height={694}
+              priority
+              className={styles.portrait}
+              sizes="(min-width: 1472px) 640px, (min-width: 1024px) 45vw, (min-width: 640px) 608px, 90vw"
+            />
+            <div
+              className={`${styles.videoSlot} ${guide.state === 'ready' ? styles.videoReady : ''}`}
+              ref={guide.videoSlot}
+              aria-hidden="true"
+            />
           </div>
-        </>
-      )}
-      <AvatarClipboard cards={guide.cards} />
-      <ul className={styles.guideLinks}>
-        <li><Link href="/services/">Services</Link></li>
-        <li><Link href="/case-studies/">Case studies</Link></li>
-        <li><Link href="/#contact">Contact us</Link></li>
-      </ul>
-    </section>
+          <p className={styles.previewStatus} role="status">
+            <span>{voiceStatus[guide.available || guide.state === 'corpus-changed' ? guide.state : 'unavailable']}</span>
+          </p>
+          {guide.available && (
+            <>
+              {!active && (
+                <p className={styles.guideDisclosure}>
+                  Anam processes your microphone audio so the AI guide can respond. Recording and transcripts are disabled.{' '}
+                  <Link href="/privacy/">Privacy notice</Link>
+                </p>
+              )}
+              <div className={styles.guideControls}>
+                <button type="button" onClick={active ? guide.close : guide.start}>
+                  {actionLabel}
+                </button>
+                {guide.canResumeAudio && <button type="button" onClick={guide.resumeAudio}>Enable guide audio</button>}
+              </div>
+            </>
+          )}
+          <AvatarClipboard cards={guide.cards} />
+          <ul className={styles.guideLinks}>
+            <li><Link href="/services/">Services</Link></li>
+            <li><Link href="/case-studies/">Case studies</Link></li>
+            <li><Link href="/#contact">Contact us</Link></li>
+          </ul>
+        </section>
+      </div>
+    </div>
   );
 }

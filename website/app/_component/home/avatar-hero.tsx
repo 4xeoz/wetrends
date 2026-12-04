@@ -10,7 +10,7 @@ export default function AvatarHero() {
   return (
     <section className={styles.hero}>
       {/* The small source WebP paints first; the shader fades in after its first frame. */}
-      <div className="absolute inset-0 z-0">
+      <div className="absolute inset-0 z-0 overflow-clip">
         <Image
           src="/images/hero_background.webp"
           alt=""
@@ -59,11 +59,7 @@ export default function AvatarHero() {
         <div className={styles.analyticsSlot}>
           <HomepageAnalyticsNotice />
         </div>
-        <div className={styles.guideSlot}>
-          <div className={styles.guideReveal}>
-            <HeroAvatarPreview />
-          </div>
-        </div>
+        <HeroAvatarPreview />
       </div>
 
       <div className="relative z-10 flex justify-center pb-6">

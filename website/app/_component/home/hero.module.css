@@ -6,11 +6,9 @@
   --guide-accent: #C72C5B;
 
   position: relative;
-  isolation: isolate;
   display: flex;
   min-height: max(600px, 100svh);
   flex-direction: column;
-  overflow: clip;
   padding-top: 72px;
   color: white;
   background: #85172e;
@@ -18,7 +16,6 @@
 
 .layout {
   position: relative;
-  z-index: 1;
   display: grid;
   flex: 1;
   align-content: center;
@@ -30,6 +27,7 @@
 }
 
 .copy { grid-area: copy; min-width: 0; text-align: center; }
+.copy, .analyticsSlot { position: relative; z-index: 1; }
 .titleLine { display: block; }
 .description { max-width: 42rem; margin-inline: auto; }
 .action { width: fit-content; margin-inline: auto; }
@@ -43,19 +41,41 @@
   margin-inline: auto;
 }
 
-.guideReveal {
-  animation: reveal-preview 1000ms var(--preview-delay) ease both;
-}
+.guideReveal { min-height: var(--avatar-hero-height, 0); }
 
-.guideSlot:focus-within, .guideReveal:focus-within { animation: none; }
+.guideSlot:focus-within { animation: none; }
 
 .preview {
+  position: relative;
+  z-index: 1;
   min-width: 0;
+  color: white;
   padding: 12px;
   border: 1px solid #ffffff36;
   border-radius: 24px;
   background: #28121cf5;
   box-shadow: 0 24px 58px #33091c50;
+}
+
+.preview:not([data-avatar-travelled], :focus-within) {
+  animation: reveal-preview 1000ms var(--preview-delay) ease both;
+}
+
+.preview[data-avatar-placement='corner'] {
+  position: fixed;
+  z-index: 45;
+  bottom: var(--avatar-bottom);
+  left: var(--avatar-left);
+  width: var(--avatar-width);
+}
+
+.preview[data-avatar-placement='corner'] .guideMedia {
+  max-height: calc((1 - var(--avatar-scroll-progress)) * 620px + var(--avatar-scroll-progress) * min(175px, 26dvh));
+  overflow: clip;
+}
+
+.preview[data-avatar-placement='corner'][data-avatar-active='false'] .guideMedia {
+  max-height: calc((1 - var(--avatar-scroll-progress)) * 620px);
 }
 
 .previewTitle {
@@ -220,7 +240,7 @@
     animation: expand-guide 1000ms var(--preview-delay) ease both;
   }
 
-  .guideReveal { overflow: clip; }
+  .guideReveal:not(:has([data-avatar-placement='corner'])) { overflow: clip; }
 
   @keyframes expand-guide {
     from { grid-template-rows: minmax(0, 0fr); padding-top: 0; }
@@ -281,7 +301,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hero .copy h1, .hero .titleLine, .hero .description, .hero .action,
-  .guideSlot, .guideReveal {
+  .guideSlot, .preview:not([data-avatar-travelled], :focus-within) {
     animation: none;
   }
 }
