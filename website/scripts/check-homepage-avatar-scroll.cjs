@@ -468,12 +468,22 @@ async function dockKeepsItsSizeAcrossVoiceStates(browser) {
     await page.evaluate(() => window.avatarScroll.finishConnecting());
     await guide.getByText('Ready. Ask a question in English.').waitFor();
     await expectSameFrame(video);
-    await guide.getByRole('button', { name: 'Close voice guide' }).click({ trial: true });
+    const close = guide.getByRole('button', { name: 'Close voice guide' });
+    // A trial click can scroll the page before the retry state is measured.
+    assert.equal(await close.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), true, 'Close is clickable without scrolling the page');
 
+    const scrollBeforeDisconnect = await page.evaluate(() => scrollY);
     await page.evaluate(() => window.avatarScroll.disconnect());
     await guide.getByText('The voice guide disconnected.').waitFor();
+    await settleScroll(page);
+    assert.equal(await page.evaluate(() => scrollY), scrollBeforeDisconnect);
     await expectSameFrame(image);
-    await guide.getByRole('button', { name: 'Try again' }).click({ trial: true });
+    const retry = guide.getByRole('button', { name: 'Try again' });
+    await expectSameFocus(retry);
+    await retry.click({ trial: true });
     console.log('PASS preview, fallback, connecting, ready and retry share a docked frame and keep the form steps in place');
   } finally {
     await page.close();
