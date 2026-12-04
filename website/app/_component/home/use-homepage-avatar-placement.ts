@@ -107,7 +107,14 @@ export function useHomepageAvatarPlacement(clipboardId: string) {
     resize.observe(slot);
     resize.observe(document.body);
     if (clipboard) resize.observe(clipboard);
-    const content = new MutationObserver(scheduleContactMeasurement);
+    const content = new MutationObserver((changes) => {
+      const affectsSize = changes.some(({ target }) => {
+        const element = target instanceof Element ? target : target.parentElement;
+        return !element?.closest('[data-avatar-captions]');
+      });
+      // Caption text stays inside a fixed-height area. Mounting or removing it still changes the panel height.
+      if (affectsSize) scheduleContactMeasurement();
+    });
     content.observe(panel, {
       subtree: true,
       childList: true,
