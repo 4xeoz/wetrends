@@ -1,12 +1,13 @@
 import Image from 'next/image';
 import type { ClipboardResourceCard } from '@/lib/homepage-avatar/contract';
+import placement from './avatar-clipboard.module.css';
 import styles from './hero.module.css';
 
 export default function AvatarClipboard({ cards }: { cards: ClipboardResourceCard[] }) {
   return (
     <div aria-live="polite">
       {cards.length > 0 && (
-        <section className={styles.clipboard} aria-label="Clipboard">
+        <section className={`${styles.clipboard} ${placement.panel}`} aria-label="Clipboard">
           <h3>Clipboard</h3>
           <ul className={styles.clipboardCards}>
             {cards.map((card) => (

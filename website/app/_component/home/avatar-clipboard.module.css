@@ -1,0 +1,23 @@
+[data-avatar-placement='corner'] .panel {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 12px);
+  max-height: min(18rem, calc(100dvh - 100% - var(--avatar-bottom, 16px) - 24px));
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #ffffff36;
+  border-radius: 16px;
+  background: #28121cf5;
+  box-shadow: 0 16px 40px #33091c50;
+}
+
+@media (min-width: 1024px) {
+  [data-avatar-placement='corner'] .panel {
+    inset-inline: auto calc(100% + 12px);
+    bottom: 0;
+    width: 21rem;
+    max-height: min(28rem, calc(100dvh - 2rem));
+  }
+}
