@@ -55,6 +55,8 @@
 .guideSlot:focus-within, .guideSlot:has([data-avatar-travelled]) { animation: none; }
 
 .preview {
+  --guide-docked-width: 264px;
+
   position: relative;
   z-index: 1;
   min-width: 0;
@@ -82,7 +84,13 @@
 }
 
 .preview[data-avatar-placement='corner'] .guideMedia {
-  max-height: calc((1 - var(--avatar-scroll-progress)) * 620px + var(--avatar-scroll-progress) * var(--guide-compact-height));
+  max-width: var(--avatar-dock-media-width, none);
+  max-height: calc(
+    (1 - var(--avatar-scroll-progress)) * 620px +
+    (var(--avatar-scroll-progress) - var(--avatar-dock-progress, 0)) * var(--guide-compact-height) +
+    var(--avatar-dock-progress, 0) * var(--guide-docked-height)
+  );
+  aspect-ratio: calc(1.6 - .6 * var(--avatar-dock-progress, 0));
 }
 
 .preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact]) {
@@ -93,15 +101,20 @@
 }
 
 .preview:is([data-avatar-placement='contact'], [data-avatar-measuring-contact]) .guideMedia {
-  max-height: var(--guide-compact-height);
+  width: min(100%, var(--guide-docked-width));
+  max-width: none;
+  max-height: var(--guide-docked-height);
+  aspect-ratio: 1;
 }
 
 .guideMedia {
   --guide-compact-height: clamp(116px, 26dvh, 175px);
+  --guide-docked-height: clamp(168px, 46dvh, var(--guide-docked-width));
   --guide-bottom-inset: 10px;
 
   position: relative;
   aspect-ratio: 1.6;
+  margin-inline: auto;
   overflow: hidden;
   border-radius: 15px;
   background: #451629;
@@ -269,6 +282,10 @@
   font-weight: 650;
 }
 
+.preview[data-avatar-placement='contact'][data-avatar-ready='true'] .guideContent { padding-inline: 8px; }
+.preview[data-avatar-placement='contact'] .guideComposer input { padding-inline: 6px; }
+.preview[data-avatar-placement='contact'] .guideComposer button { padding-inline: 7px; }
+
 .preview[data-avatar-ready='false'] .voiceAction {
   margin-top: 8px;
   border-radius: 999px;
@@ -431,8 +448,8 @@
   }
 
   .preview[data-avatar-placement='corner']:not([data-avatar-measuring-contact]) .guideMedia {
-    /* Begin the scroll transition in portrait and finish in the compact frame. */
-    aspect-ratio: calc(.8 + .8 * var(--avatar-scroll-progress));
+    /* Travel from the Hero portrait to the compact corner, then to a square dock. */
+    aspect-ratio: calc(.8 + .8 * var(--avatar-scroll-progress) - .6 * var(--avatar-dock-progress, 0));
   }
 
   @keyframes move-copy {

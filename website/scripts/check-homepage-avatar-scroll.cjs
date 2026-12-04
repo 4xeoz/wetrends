@@ -103,6 +103,7 @@ async function openHomepage(browser, options, hash = '') {
     });
 
     window.__wetrendsAvatarSubstitute = (callbacks, { attemptId, sessionToken }) => {
+      probe.disconnect = callbacks.onClosed;
       let sessionId = null;
       let audioContext;
       let stream;
@@ -402,9 +403,10 @@ async function expectDocked(guide, step) {
 }
 
 async function idleDocksAboveSteps(browser) {
-  for (const mobile of [false, true]) {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const mobile = viewport.width < 1024;
     const { page, guide, start, requests } = await openHomepage(browser, {
-      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      viewport,
       isMobile: mobile,
       hasTouch: mobile,
     });
@@ -412,6 +414,16 @@ async function idleDocksAboveSteps(browser) {
     await start.focus();
     await scrollIntoForm(page, step);
     await expectDocked(guide, step);
+    if (!mobile) {
+      const image = guide.locator('img');
+      const frame = await image.boundingBox();
+      const steps = await step.locator('..').boundingBox();
+      assert.ok(frame.width < 280 && frame.height > 175 && frame.height >= frame.width * 0.9,
+        `The desktop dock is narrower and taller than the old 280×175 frame at ${viewport.width}px: ${JSON.stringify(frame)}`);
+      assert.ok(Math.abs(frame.x + frame.width / 2 - steps.x - steps.width / 2) < 2,
+        `The guide's portrait is centred above the form steps at ${viewport.width}px`);
+      assert.equal(await image.evaluate((element) => getComputedStyle(element).objectFit), 'cover');
+    }
     await expectSameFocus(start);
     await start.click({ trial: true });
     assert.equal(requests.start.length, 0);
@@ -419,6 +431,53 @@ async function idleDocksAboveSteps(browser) {
     await page.close();
   }
   console.log('PASS the idle voice guide docks above the enquiry steps on desktop and mobile without requesting the microphone');
+}
+
+async function dockKeepsItsSizeAcrossVoiceStates(browser) {
+  const { page, guide, start } = await openHomepage(browser, {
+    viewport: { width: 1280, height: 800 }, reducedMotion: 'no-preference',
+  });
+  try {
+    const step = page.getByText('Step 1 of 4', { exact: true });
+    const image = guide.locator('img');
+    const video = guide.locator('video');
+    await page.evaluate(() => document.fonts.ready);
+    await scrollIntoForm(page, step);
+    await expectDocked(guide, step);
+    await start.click({ trial: true });
+    await page.waitForFunction((preview) => preview.currentTime > 0, await video.elementHandle());
+    const frame = await video.boundingBox();
+    const steps = await step.boundingBox();
+    const expectSameFrame = async (media) => {
+      assert.deepEqual(await media.boundingBox(), frame);
+      assert.deepEqual(await step.boundingBox(), steps);
+      assert.equal(await media.evaluate((element) => getComputedStyle(element).objectFit), 'cover');
+    };
+    await expectSameFrame(image);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await video.waitFor({ state: 'detached' });
+    await expectSameFrame(image);
+
+    await page.evaluate(() => { window.avatarScroll.connectionHeld = true; });
+    await start.click();
+    await guide.getByText('Connecting the voice guide…').waitFor();
+    await page.waitForFunction(() => window.avatarScroll.connections.length === 1);
+    await expectSameFrame(image);
+    await guide.getByRole('button', { name: 'Cancel voice guide' }).click({ trial: true });
+
+    await page.evaluate(() => window.avatarScroll.finishConnecting());
+    await guide.getByText('Ready. Ask a question in English.').waitFor();
+    await expectSameFrame(video);
+    await guide.getByRole('button', { name: 'Close voice guide' }).click({ trial: true });
+
+    await page.evaluate(() => window.avatarScroll.disconnect());
+    await guide.getByText('The voice guide disconnected.').waitFor();
+    await expectSameFrame(image);
+    await guide.getByRole('button', { name: 'Try again' }).click({ trial: true });
+    console.log('PASS preview, fallback, connecting, ready and retry share a docked frame and keep the form steps in place');
+  } finally {
+    await page.close();
+  }
 }
 
 async function liveDockPreservesForm(browser) {
@@ -557,6 +616,7 @@ async function main() {
       await mediaFollowsScroll(browser);
     }
     await idleDocksAboveSteps(browser);
+    await dockKeepsItsSizeAcrossVoiceStates(browser);
     await liveDockPreservesForm(browser);
     await enquiryDoesNotRenewVoiceIdleDeadline(browser);
   } finally {

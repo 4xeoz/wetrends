@@ -56,9 +56,7 @@ export function useHomepageAvatarPlacement() {
       const progress = Math.min(1, Math.max(0, distance / (viewportHeight * 0.6)));
       const travel = reducedMotion.matches ? Number(progress >= 0.5) : progress;
       const dockStart = viewportHeight * 0.9;
-      // Complete the compact standby dock before its shorter shell exposes the form steps.
-      const dockTop = viewportHeight * (panel.dataset.avatarActive === 'true' ? 0.6 : 0.8);
-      const dockEnd = Math.min(dockTop, viewportHeight - cornerInset - contactShellHeight);
+      const dockEnd = Math.min(viewportHeight * 0.6, viewportHeight - cornerInset - contactShellHeight);
       const dockProgress = contact ? Math.min(1, Math.max(0, (dockStart - contact.top) / (dockStart - dockEnd))) : 0;
       const dockTravel = reducedMotion.matches ? Number(dockProgress >= 0.5) : dockProgress;
 
@@ -92,6 +90,13 @@ export function useHomepageAvatarPlacement() {
       const floatingWidth = dockTarget ? interpolate(width, dockTarget.width, dockTravel) : interpolate(hero.width, width, travel);
       const floatingLeft = dockTarget ? interpolate(left, dockTarget.left, dockTravel) : interpolate(hero.left, left, travel);
       panel.style.setProperty('--avatar-scroll-progress', String(dockTarget ? 1 : travel));
+      panel.style.setProperty('--avatar-dock-progress', String(dockTravel));
+      if (dockTarget) {
+        panel.style.setProperty('--avatar-dock-media-width',
+          `calc(${width * (1 - dockTravel)}px + ${dockTravel} * var(--guide-docked-width))`);
+      } else {
+        panel.style.removeProperty('--avatar-dock-media-width');
+      }
       panel.style.setProperty('--avatar-width', `${floatingWidth}px`);
       panel.style.setProperty('--avatar-left', `${floatingLeft}px`);
       let bottom = interpolate(viewportHeight - hero.bottom, cornerInset, travel);

@@ -489,36 +489,97 @@ async function checkMobileComposerKeyboard(browser) {
   for (const placement of ['hero', 'corner', 'contact']) {
     await checkComposerAtPlacement(browser, placement);
   }
-  await checkShortContactPrivacyChoice(browser);
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 600, height: 450 }]) {
+    await checkDockedKeyboardControls(browser, viewport);
+  }
   console.log('PASS the mobile composer keyboard preserves controls, draft and focus in Hero, corner and contact, and opens only current cards when there is room');
 }
 
-async function checkShortContactPrivacyChoice(browser) {
-  const page = await browser.newPage({
-    viewport: { width: 600, height: 450 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
-  });
+async function checkDockedKeyboardControls(browser, viewport) {
+  const page = await browser.newPage({ viewport, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   try {
     await page.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(installClipboardSubstitute);
+    await page.addInitScript(installVisualKeyboard);
     await page.goto(origin);
-    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    const decline = page.getByRole('button', { name: 'Decline', exact: true });
+    await decline.tap();
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
-    await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+    await guide.getByRole('button', { name: 'Talk To Your Guide' }).tap();
+    const composer = guide.getByRole('textbox', { name: 'Type a question' });
+    const send = guide.getByRole('button', { name: 'Send', exact: true });
     const close = guide.getByRole('button', { name: 'Close voice guide' });
     await close.waitFor();
     await page.locator('#homepage-avatar-contact-slot').evaluate(async (slot) => {
-      window.scrollBy({ top: slot.getBoundingClientRect().top - 260, behavior: 'instant' });
+      window.scrollBy({ top: slot.getBoundingClientRect().top - 205, behavior: 'instant' });
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     assert.equal(await guide.getAttribute('data-avatar-placement'), 'contact');
-    const privacy = await page.getByRole('button', { name: 'Privacy choices' }).boundingBox();
-    for (const control of [guide.getByRole('textbox'), guide.getByRole('button', { name: 'Send', exact: true }), close]) {
-      const bounds = await control.boundingBox();
-      assert.ok(bounds.x + bounds.width <= privacy.x || bounds.x >= privacy.x + privacy.width ||
-        bounds.y + bounds.height <= privacy.y || bounds.y >= privacy.y + privacy.height,
-      `${control} stays clear of Privacy choices on a short 600px-wide screen: ${JSON.stringify({ bounds, privacy })}`);
+    await page.evaluate(() => document.fonts.ready);
+    const prompt = await composer.evaluate((input) => {
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return {
+        text: context.measureText(input.placeholder).width,
+        space: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+    assert.ok(prompt.space >= prompt.text, `The full input prompt fits at ${viewport.width}px: ${JSON.stringify(prompt)}`);
+
+    const privacy = page.getByRole('button', { name: 'Privacy choices' });
+    if (viewport.width === 600) {
+      await page.evaluate(async () => {
+        scrollBy({ top: -55, behavior: 'instant' });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const privacyChoice = await privacy.boundingBox();
+      for (const control of [composer, send, close]) {
+        const bounds = await control.boundingBox();
+        assert.ok(bounds.x + bounds.width <= privacyChoice.x || bounds.x >= privacyChoice.x + privacyChoice.width ||
+          bounds.y + bounds.height <= privacyChoice.y || bounds.y >= privacyChoice.y + privacyChoice.height,
+        `${control} stays clear of Privacy choices on a short screen: ${JSON.stringify({ bounds, privacyChoice })}`);
+      }
     }
-    await close.click();
+
+    const inset = Math.round(viewport.height * 0.53);
+    const keyboard = (height) => page.evaluate((keyboardHeight) => window.setTestKeyboard(keyboardHeight), height);
+    await composer.tap();
+    await composer.fill('Local docked question');
+    await keyboard(inset);
+    for (const control of [composer, send, close]) {
+      const bounds = await control.evaluate((element) => {
+        const { x, y, width, height, bottom } = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return { y, bottom, limit: window.visualViewport.height, hit: element.contains(hit) };
+      });
+      assert.ok(bounds.y >= 0 && bounds.bottom <= bounds.limit && bounds.hit,
+        `${control} stays reachable with the keyboard open at ${viewport.width}px: ${JSON.stringify(bounds)}`);
+    }
+    await send.tap();
+    await guide.getByRole('region', { name: 'Live captions' }).getByText('Local docked question').waitFor();
+    await keyboard(0);
+
+    const form = page.locator('#contact form');
+    const name = form.getByPlaceholder('John Smith');
+    await name.tap();
+    await keyboard(inset);
+    // The browser pans to a focused field when the real keyboard opens.
+    await name.evaluate(async (field) => {
+      scrollBy({ top: field.getBoundingClientRect().top - window.visualViewport.height / 2, behavior: 'instant' });
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await name.evaluate((field) => document.activeElement === field), true);
+    await page.keyboard.type('Local Browser Check');
+    await keyboard(0);
+    await form.getByRole('button', { name: 'Continue' }).tap();
+    await page.getByText('Step 2 of 4', { exact: true }).waitFor();
+    await form.getByPlaceholder('john@example.com').tap();
+    await close.tap();
+    await guide.getByText('Voice conversation ended.').waitFor();
+    await privacy.tap();
+    await decline.waitFor();
+    console.log(`PASS docked voice, enquiry and Privacy choices at ${viewport.width}×${viewport.height} after a simulated keyboard cycle`);
   } finally {
     await page.close();
   }
