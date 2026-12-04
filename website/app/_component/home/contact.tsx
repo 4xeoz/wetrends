@@ -7,6 +7,7 @@ import { Linkedin, Instagram, MapPin, Mail, ArrowUpRight } from 'lucide-react';
 import ContactForm from './contact-form';
 import Link from 'next/link';
 import styles from './hero.module.css';
+import { useHomepageEnquiryEntry } from './use-homepage-enquiry-entry';
 
 const contactInfo = [
   {
@@ -29,7 +30,8 @@ const socialLinks = [
 ];
 
 export default function Contact({ avatarEnabled }: { avatarEnabled: boolean }) {
-  const sectionRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  useHomepageEnquiryEntry(sectionRef);
   const isInView = useInView(sectionRef, { once: true, margin: "-100px" });
 
   return (

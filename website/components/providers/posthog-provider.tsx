@@ -2,7 +2,7 @@
 
 import Script from "next/script";
 import Link from "next/link";
-import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { capturePageview, initPostHog } from "@/lib/analytics/posthog";
 
@@ -15,10 +15,24 @@ const INTERNAL_ROUTES = ['/me', '/sign-in'];
 
 const CONSENT_KEY = "wetrends_analytics_consent";
 type AnalyticsConsent = "granted" | "denied" | null;
-const AnalyticsNoticeContext = createContext<ReactNode>(null);
+
+function subscribeToConsent(onChange: () => void) {
+  window.addEventListener(CONSENT_KEY, onChange);
+  return () => window.removeEventListener(CONSENT_KEY, onChange);
+}
+
+function readConsent(): AnalyticsConsent {
+  const saved = window.localStorage.getItem(CONSENT_KEY);
+  return saved === "granted" || saved === "denied" ? saved : null;
+}
+
+function useAnalyticsConsent() {
+  return useSyncExternalStore<AnalyticsConsent | undefined>(subscribeToConsent, readConsent, () => undefined);
+}
 
 export function HomepageAnalyticsNotice() {
-  return useContext(AnalyticsNoticeContext);
+  const consent = useAnalyticsConsent();
+  return consent === null ? <AnalyticsNotice inline /> : null;
 }
 
 function clearAnalyticsIdentifiers() {
@@ -62,19 +76,50 @@ function PageviewTracker({ enabled }: { enabled: boolean }) {
   return null;
 }
 
-export function PostHogProvider({ children, inlineHomepageNotice }: { children: ReactNode; inlineHomepageNotice: boolean }) {
+function chooseConsent(next: Exclude<AnalyticsConsent, null>) {
+  if (next === "denied") clearAnalyticsIdentifiers();
+  window.localStorage.setItem(CONSENT_KEY, next);
+  window.dispatchEvent(new Event(CONSENT_KEY));
+}
+
+function AnalyticsNotice({ inline = false }: { inline?: boolean }) {
+  return (
+    <aside
+      aria-label="Analytics preference"
+      className={inline
+        ? "mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
+        : "fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"}
+    >
+      <p className="text-sm leading-relaxed text-white/75">
+        We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
+        <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
+      </p>
+      <div className="mt-4 flex shrink-0 gap-2 sm:mt-0">
+        <button
+          type="button"
+          onClick={() => chooseConsent("denied")}
+          className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
+        >
+          Decline
+        </button>
+        <button
+          type="button"
+          onClick={() => chooseConsent("granted")}
+          className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
+        >
+          Allow analytics
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function AnalyticsControls({ inlineHomepageNotice }: { inlineHomepageNotice: boolean }) {
   const pathname = usePathname();
   const showInlineNotice = inlineHomepageNotice && pathname === '/';
   const privateClientPage = pathname?.startsWith('/recover/') || pathname?.startsWith('/pay/') || pathname?.startsWith('/book/');
-  const [consent, setConsent] = useState<AnalyticsConsent>(null);
-  const [ready, setReady] = useState(false);
+  const consent = useAnalyticsConsent();
   const gaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem(CONSENT_KEY);
-    setConsent(saved === "granted" || saved === "denied" ? saved : null);
-    setReady(true);
-  }, []);
 
   useEffect(() => {
     if (consent !== "granted" || privateClientPage) return;
@@ -93,42 +138,6 @@ export function PostHogProvider({ children, inlineHomepageNotice }: { children: 
     capturePageview(window.location.href);
   }, [consent, gaId, privateClientPage]);
 
-  const choose = (next: Exclude<AnalyticsConsent, null>) => {
-    if (next === "denied") clearAnalyticsIdentifiers();
-    window.localStorage.setItem(CONSENT_KEY, next);
-    setConsent(next);
-  };
-
-  const notice = ready && consent === null && !privateClientPage ? (
-    <aside
-      aria-label="Analytics preference"
-      className={showInlineNotice
-        ? "mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0F0F0F] p-5 text-left text-white shadow-2xl focus-within:[&_button:focus-visible]:outline-white sm:flex sm:items-center sm:justify-between sm:gap-6"
-        : "fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-2xl rounded-2xl border border-white/20 bg-[#0F0F0F] p-5 text-white shadow-2xl sm:flex sm:items-center sm:justify-between sm:gap-6"}
-    >
-      <p className="text-sm leading-relaxed text-white/75">
-        We use optional analytics to understand which work brings useful enquiries. Nothing loads until you choose.{' '}
-        <Link className="font-semibold text-white underline underline-offset-4" href="/privacy/">Privacy &amp; cookies</Link>
-      </p>
-      <div className="mt-4 flex shrink-0 gap-2 sm:mt-0">
-        <button
-          type="button"
-          onClick={() => choose("denied")}
-          className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
-        >
-          Decline
-        </button>
-        <button
-          type="button"
-          onClick={() => choose("granted")}
-          className="rounded-full bg-[#C72C5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#A3244A]"
-        >
-          Allow analytics
-        </button>
-      </div>
-    </aside>
-  ) : null;
-
   return (
     <>
       {consent === "granted" && gaId && !privateClientPage && (
@@ -141,11 +150,8 @@ export function PostHogProvider({ children, inlineHomepageNotice }: { children: 
       <Suspense fallback={null}>
         <PageviewTracker enabled={consent === "granted" && !privateClientPage} />
       </Suspense>
-      <AnalyticsNoticeContext.Provider value={showInlineNotice ? notice : null}>
-        {children}
-      </AnalyticsNoticeContext.Provider>
-      {!showInlineNotice && notice}
-      {ready && consent !== null && !privateClientPage && (
+      {!showInlineNotice && consent === null && !privateClientPage && <AnalyticsNotice />}
+      {consent && !privateClientPage && (
         <button
           type="button"
           onClick={() => {
@@ -157,6 +163,16 @@ export function PostHogProvider({ children, inlineHomepageNotice }: { children: 
           Privacy choices
         </button>
       )}
+    </>
+  );
+}
+
+export function PostHogProvider({ children, inlineHomepageNotice }: { children: ReactNode; inlineHomepageNotice: boolean }) {
+  // The notice and analytics controls subscribe independently of the streamed page.
+  return (
+    <>
+      {children}
+      <AnalyticsControls inlineHomepageNotice={inlineHomepageNotice} />
     </>
   );
 }
