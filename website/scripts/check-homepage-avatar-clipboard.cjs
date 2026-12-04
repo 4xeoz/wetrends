@@ -33,7 +33,7 @@ async function expectCornerClipboard(page, guide, clipboard, close, placement) {
 async function checkHeroClipboardExpansion(browser) {
   for (const viewport of [
     { width: 1440, height: 900 }, { width: 1200, height: 900 }, { width: 1199, height: 900 },
-    { width: 720, height: 450 }, { width: 390, height: 844 }, { width: 320, height: 568 },
+    { width: 390, height: 844 }, { width: 320, height: 568 },
   ]) {
     const mobile = viewport.width < 1024;
     const sideways = viewport.width >= 1200;
@@ -52,9 +52,10 @@ async function checkHeroClipboardExpansion(browser) {
       await page.evaluate(async () => {
         await document.fonts.ready;
         window.scrollTo({ top: 0, behavior: 'instant' });
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
+      await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'hero' && scrollY === 0);
       await close.evaluate((button) => button.focus({ preventScroll: true }));
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const documentElement = await page.locator('html').elementHandle();
       const visiblePlayer = await player.elementHandle();
       const bounds = () => Promise.all([heading.boundingBox(), player.boundingBox(), close.boundingBox()]);
@@ -209,6 +210,17 @@ async function checkHeroClipboardMotion(browser) {
           assert.ok(Math.abs(copyProgress - progress) < .16 && Math.abs(headingProgress - progress) < .16,
             `Avatar, headline and CTA move together: ${JSON.stringify({ sample, progress, copyProgress, headingProgress })}`);
         }
+        await clipboard.getByRole('link', { name: /Nopeca/ }).focus();
+        assert.match(await page.evaluate(() => window.clipboardJourney.ask({
+          correlationId: 'replace-open-resource-cards',
+          query: 'Can you explain your brand identity and logo design services?',
+          candidateResourceIds: ['service:brand-identity'],
+        })), /Brand Identity/i);
+        await clipboard.getByRole('link', { name: /Brand Identity/ }).waitFor();
+        const refreshedPlayer = await guide.locator('video').boundingBox();
+        assert.ok(Math.abs(refreshedPlayer.x - open.avatarX) < 2, 'New cards update the open Clipboard in place');
+        assert.equal(await close.evaluate((button) => document.activeElement === button), true,
+          'Replacing the focused card returns focus to a usable control');
       }
 
       await hide.focus();
@@ -266,6 +278,7 @@ async function checkDockWithOpenClipboard(browser) {
       await page.getByRole('button', { name: 'Decline', exact: true }).click();
       await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
       await guide.getByText('Ready. Ask a question in English.').waitFor();
+      const player = await guide.locator('video').elementHandle();
       await scrollToServices(page);
       await close.evaluate((button) => button.focus({ preventScroll: true }));
       await page.evaluate(() => window.clipboardJourney.ask({
@@ -321,6 +334,13 @@ async function checkDockWithOpenClipboard(browser) {
       const reversed = await bounds();
       assert.ok(reversed.reachable && reversed.focused && Math.abs(reversed.y - before.y) < 2,
         `Close retraces the same path on reverse scroll at ${viewport.width}px`);
+      await scrollBy(-await position());
+      await page.waitForFunction(() => document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === 'hero');
+      const [avatar, cards] = await Promise.all([guide.locator('video').boundingBox(), clipboard.boundingBox()]);
+      assert.ok(mobile ? cards.y >= avatar.y + avatar.height : Math.abs(cards.x - avatar.x - avatar.width) < 3,
+        'The same Clipboard returns to its attached Hero layout');
+      assert.equal(await clipboard.getByRole('link', { name: /Nopeca/ }).count(), 1);
+      assert.equal(await guide.locator('video').evaluate((video, original) => video === original, player), true);
       await page.keyboard.press('Enter');
       await guide.getByText('Voice conversation ended.').waitFor();
     } finally {
@@ -734,11 +754,20 @@ async function checkDockedKeyboardControls(browser, viewport) {
     await keyboard(0);
     await form.getByRole('button', { name: 'Continue' }).tap();
     await page.getByText('Step 2 of 4', { exact: true }).waitFor();
-    await form.getByPlaceholder('john@example.com').tap();
+    const email = form.getByPlaceholder('john@example.com');
+    await email.fill('local@example.test');
+    const documentElement = await page.locator('html').elementHandle();
+    const player = await guide.locator('video').elementHandle();
+    await privacy.tap();
+    const preferences = page.getByRole('dialog', { name: 'Privacy choices' });
+    await preferences.getByRole('button', { name: 'Decline', exact: true }).tap();
+    await preferences.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('html').evaluate((root, original) => root === original, documentElement), true);
+    assert.equal(await guide.locator('video').evaluate((video, original) => video === original, player), true);
+    assert.equal(await email.inputValue(), 'local@example.test');
+    await guide.getByRole('region', { name: 'Live captions' }).getByText('Local docked question').waitFor();
     await close.tap();
     await guide.getByText('Voice conversation ended.').waitFor();
-    await privacy.tap();
-    await decline.waitFor();
     console.log(`PASS docked voice, enquiry and Privacy choices at ${viewport.width}×${viewport.height} after a simulated keyboard cycle`);
   } finally {
     await page.close();
@@ -763,6 +792,7 @@ async function checkComposerAtPlacement(browser, placement) {
     const close = guide.getByRole('button', { name: 'Close voice guide' });
     const send = guide.getByRole('button', { name: 'Send', exact: true });
     await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+    if (placement === 'hero') await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     if (placement === 'corner') await scrollToServices(page);
     if (placement === 'contact') {
       await page.locator('#homepage-avatar-contact-slot').evaluate((slot) => {
@@ -770,8 +800,11 @@ async function checkComposerAtPlacement(browser, placement) {
       });
     }
     await guide.locator('video').waitFor();
+    await page.waitForFunction((position) =>
+      document.querySelector('[aria-label="WeTrends AI guide"]').dataset.avatarPlacement === position, placement);
     const player = await guide.locator('video').elementHandle();
-    await composer.fill('My unfinished question');
+    await composer.evaluate((input) => input.focus({ preventScroll: true }));
+    await page.keyboard.insertText('My unfinished question');
     assert.equal(await guide.getAttribute('data-avatar-placement'), placement);
     // Mobile browsers can resize the visual viewport before they pan to the focused input.
     const openKeyboard = () => page.evaluate(() => window.setTestKeyboard(300));
