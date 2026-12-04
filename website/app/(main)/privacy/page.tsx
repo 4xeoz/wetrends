@@ -77,7 +77,7 @@ const sections = [
   {
     title: 'Cookies and analytics',
     body: (
-      <p>The public site does not load Google Analytics or PostHog until you choose Allow analytics. Your choice is stored in your browser. If allowed, those services measure visits and interactions so we can understand which work produces useful enquiries. Essential storage may still be used for security, authentication, payments and private-gallery functions. Use the Privacy choices button to review your preference on the current page. Your previous choice stays in effect until you choose again. Choosing Decline stops optional analytics immediately and removes related browser identifiers that the site can access.</p>
+      <p>The public site does not load Google Analytics or PostHog until you choose Allow analytics. Your choice is stored in your browser. If allowed, those services measure visits and interactions so we can understand which work produces useful enquiries. Essential storage may still be used for security, authentication, payments and private-gallery functions. Use the Privacy choices button to review your preference on the current page. Your previous choice stays in effect until you choose again. Choosing Decline stops optional analytics immediately on the current page and removes related browser identifiers that the site can access.</p>
     ),
   },
   {

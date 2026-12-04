@@ -32,7 +32,7 @@
   grid-template-areas: "copy" "guide" "analytics";
   width: min(100%, 1472px);
   margin-inline: auto;
-  padding: 26px clamp(18px, 4.25vw, 65px) calc(26px + var(--avatar-hero-clipboard-height));
+  padding: 26px clamp(18px, 4.25vw, 65px);
 }
 
 .copy { grid-area: copy; min-width: 0; text-align: center; }
@@ -41,7 +41,11 @@
 .description { max-width: 42rem; margin-inline: auto; }
 .action { width: fit-content; margin-inline: auto; }
 
-.analyticsSlot { grid-area: analytics; display: flow-root; }
+.analyticsSlot {
+  grid-area: analytics;
+  display: flow-root;
+  margin-top: var(--avatar-hero-clipboard-height);
+}
 .analyticsSlot > * { margin-top: 24px; }
 .analyticsSlot > [inert] { opacity: 0; visibility: hidden; }
 
@@ -436,10 +440,7 @@
     grid-template-areas: "copy guide" "analytics analytics";
     column-gap: var(--column-gap);
     container-type: inline-size;
-    padding-bottom: 26px;
   }
-
-  .analyticsSlot { margin-top: var(--avatar-hero-clipboard-height); }
 
   .copy { text-align: start; }
 
@@ -489,8 +490,8 @@
   }
 
   @keyframes wrap-description {
-    from { width: min(42rem, 100cqw); text-align: center; }
-    to { text-align: start; }
+    from { width: min(42rem, 100cqw); text-align: center; scale: 1; }
+    to { text-align: start; scale: var(--hero-description-scale, 1); }
   }
 }
 
@@ -521,8 +522,9 @@
   }
 
   .description {
+    --hero-description-scale: 1.1;
     width: var(--hero-copy-expanded-width);
-    scale: 1.1;
+    scale: var(--hero-description-scale);
     transform-origin: left top;
   }
 
@@ -530,7 +532,7 @@
 
   .layout[data-clipboard-open='true'] .copy h1 { scale: .64; }
 
-  .layout[data-clipboard-open='true'] .description { scale: 1; }
+  .layout[data-clipboard-open='true'] .description { --hero-description-scale: 1; }
 
   /* The displacement is half the first grid column and its gap, measured from the closed position. */
   .layout[data-clipboard-open='true'] .guideReveal {

@@ -169,6 +169,18 @@ async function expectImmediateOrStackedLayout(browser, mobile, reducedMotion) {
     assert.equal(final.opacity, 1, 'Mobile preview finishes fading in');
   }
   assert.equal(final.canClick, true, 'The enquiry action is usable in the settled layout');
+  if (reduced && !mobile) {
+    // Change the system preference before the visitor has focused or used the guide.
+    await page.getByRole('button', { name: 'Talk To Your Guide', exact: true }).waitFor();
+    const beforeChange = await page.evaluate(() => window.homepageIntro.frames.at(-1).time);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForFunction((time) => window.homepageIntro.frames.at(-1).time > time + 200, beforeChange);
+    const afterChange = await page.evaluate((time) =>
+      window.homepageIntro.frames.filter((frame) => frame.time > time), beforeChange);
+    assert.ok(afterChange.every(({ cta, opacity }) => Math.abs(cta.center - final.cta.center) < 2 && opacity === 1),
+      'Changing the motion preference keeps the visible guide and copy in place');
+    console.log('PASS changing the system motion preference preserves the settled intro');
+  }
   await page.close();
   console.log(`PASS ${mobile ? 'mobile' : 'desktop'} ${reducedMotion} layout`);
 }
@@ -176,6 +188,7 @@ async function expectImmediateOrStackedLayout(browser, mobile, reducedMotion) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.HOMEPAGE_AVATAR_TEST_CHROME || undefined });
   try {
+    await expectImmediateOrStackedLayout(browser, false, 'reduce');
     for (const width of [1024, 1495]) {
       const page = await openHomepage(browser, { viewport: { width, height: 963 }, reducedMotion: 'no-preference' });
       await expectDesktopIntro(page, 'navigate');
@@ -187,7 +200,6 @@ async function main() {
     await activateMovingEnquiry(browser, 'keyboard');
     await expectImmediateOrStackedLayout(browser, true, 'no-preference');
     await expectImmediateOrStackedLayout(browser, true, 'reduce');
-    await expectImmediateOrStackedLayout(browser, false, 'reduce');
   } finally {
     await browser.close();
   }

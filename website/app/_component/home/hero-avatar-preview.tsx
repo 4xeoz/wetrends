@@ -58,6 +58,16 @@ export default function HeroAvatarPreview() {
   const hasClipboardControl = available && guide.cards.length > 0 && !guide.clipboardDeferred;
 
   useLayoutEffect(() => {
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const settleReducedMotionIntro = () => {
+      if (motionPreference.matches) setIntroSettled(true);
+    };
+    settleReducedMotionIntro();
+    motionPreference.addEventListener('change', settleReducedMotionIntro);
+    return () => motionPreference.removeEventListener('change', settleReducedMotionIntro);
+  }, []);
+
+  useLayoutEffect(() => {
     const layout = heroSlot.current?.closest<HTMLElement>(`.${styles.layout}`);
     if (layout) layout.dataset.clipboardOpen = String(guide.clipboardOpen);
   }, [guide.clipboardOpen, heroSlot]);

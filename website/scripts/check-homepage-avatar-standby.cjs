@@ -7,6 +7,9 @@ const previewImage = `${origin}/images/homepage-avatar-guide.webp`;
 const previewVideo = `${origin}/videos/website-preview-wetrends.mp4?persona-preview=substitute`;
 
 async function assertStartOverMedia(start, media, guide) {
+  // Wait for the intro before the trial click can scroll to the focusable action.
+  const surface = await guide.elementHandle();
+  await guide.page().waitForFunction((element) => getComputedStyle(element).opacity === '1', surface, { timeout: 5_000 });
   await start.click({ trial: true });
   const button = await start.boundingBox();
   const portrait = await media.boundingBox();
