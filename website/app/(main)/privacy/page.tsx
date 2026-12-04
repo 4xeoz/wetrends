@@ -64,6 +64,15 @@ const sections = [
     ),
   },
   {
+    title: 'Homepage AI voice guide',
+    body: (
+      <div className="space-y-3">
+        <p>If the guide is available and you choose Start voice guide and grant microphone access, Anam processes your voice to recognise your question and speak a reply. Choose Close voice guide or leave the homepage to end microphone capture. Your analytics choice is separate.</p>
+        <p>WeTrends does not store conversation audio or dialogue in its website, analytics or application logs. We configure Anam to disable session recording and transcripts. Anam may retain other session reports, such as timing and status.</p>
+      </div>
+    ),
+  },
+  {
     title: 'Cookies and analytics',
     body: (
       <p>The public site does not load Google Analytics or PostHog until you choose Allow analytics. Your choice is stored in your browser. If allowed, those services measure visits and interactions so we can understand which work produces useful enquiries. Essential storage may still be used for security, authentication, payments and private-gallery functions. You can reopen the choice at any time using the Privacy choices button; choosing Decline prevents further analytics loading and removes related browser identifiers that the site can access.</p>
@@ -91,7 +100,7 @@ export default function PrivacyPage() {
           <p className="mt-2 text-black/65">
             Email <a className="font-semibold text-[#A3244A] underline underline-offset-4" href="mailto:team@wetrends.co.uk">team@wetrends.co.uk</a> with a privacy question or rights request.
           </p>
-          <p className="mt-3 text-sm text-black/45">Last updated: 14 November 2026</p>
+          <p className="mt-3 text-sm text-black/45">Last updated: 4 December 2026</p>
         </div>
 
         <div className="mt-12 space-y-10">

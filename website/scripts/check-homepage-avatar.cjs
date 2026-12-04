@@ -86,8 +86,16 @@ async function main() {
     await page.goto(origin);
     const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
     await guide.getByText('Anam processes your microphone audio').waitFor({ timeout: 20_000 });
-    assert.equal(await guide.getByRole('link', { name: 'Privacy notice' }).getAttribute('href'), '/privacy/');
     await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    const privacyLink = guide.getByRole('link', { name: 'Privacy notice' });
+    assert.equal(await privacyLink.getAttribute('href'), '/privacy/');
+    await privacyLink.click();
+    await page.waitForURL(`${origin}/privacy/`);
+    const voiceNotice = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Homepage AI voice guide' }) });
+    await voiceNotice.getByText(/choose Start voice guide and grant microphone access/).waitFor({ timeout: 5_000 });
+    await voiceNotice.getByText(/WeTrends does not store conversation audio or dialogue/).waitFor();
+    await voiceNotice.getByText(/Anam may retain other session reports/).waitFor();
+    await page.goto(origin);
     assert.equal(await page.evaluate(() => window.avatarJourney.microphoneRequests), 0);
     assert.equal(tokenRequests, 0);
     assert.equal(crossOrigin.status(), 403);
