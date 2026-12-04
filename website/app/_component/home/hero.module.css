@@ -52,7 +52,7 @@
   margin-bottom: 16px;
 }
 
-.guideSlot:focus-within, .guideSlot:has([data-avatar-travelled]) { animation: none; }
+.guideSlot:has(:is([data-avatar-travelled], [data-avatar-intro-settled])) { animation: none; }
 
 .preview {
   --guide-docked-width: 264px;
@@ -71,7 +71,7 @@
 }
 
 /* Keep keyframe references in animation-name so Turbopack scopes them. */
-.preview:not([data-avatar-travelled], :focus-within) {
+.preview:not([data-avatar-travelled], [data-avatar-intro-settled]) {
   animation-name: reveal-preview;
   animation-duration: 1000ms;
   animation-delay: var(--preview-delay);
@@ -388,9 +388,10 @@
 }
 
 @keyframes reveal-preview {
-  0% { opacity: 0; visibility: hidden; transform: translateY(12px); }
-  1% { visibility: visible; }
-  100% { opacity: 1; visibility: visible; transform: translateY(0); }
+  /* Keep transparent controls in the tab order so focus can skip the intro. */
+  0% { opacity: 0; pointer-events: none; transform: translateY(12px); }
+  1% { pointer-events: auto; }
+  100% { opacity: 1; pointer-events: auto; transform: translateY(0); }
 }
 
 @media (max-width: 1023px) {
@@ -456,6 +457,10 @@
     animation-name: move-copy, wrap-description;
   }
 
+  .layout:has([data-avatar-intro-settled]) :is(.copy h1, .titleLine, .description, .action) {
+    animation: none;
+  }
+
   .guideSlot { width: min(100%, 26rem, max(18rem, 50svh)); }
 
   .preview { --guide-hero-ratio: .8; }
@@ -477,7 +482,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hero .copy h1, .hero .titleLine, .hero .description, .hero .action,
-  .guideSlot, .preview:not([data-avatar-travelled], :focus-within) {
+  .guideSlot, .preview:not([data-avatar-travelled], [data-avatar-intro-settled]) {
     animation: none;
   }
 
