@@ -209,7 +209,7 @@ const scenarios = {
     assert.equal(result.status, 'terminal');
     assert.equal(result.sessionId, attemptId);
     assert.ok(result.endTime && result.exitStatus);
-    assert.match(lateFacts, /No approved information/);
+    assert.match(lateFacts, /^Discard this search result/);
     await page.waitForFunction(() => window.avatarStartup.connections[0].stops >= 2);
     await expectFallback(guide, 'Voice guide startup cancelled.');
     assert.equal(await page.evaluate(() => window.avatarStartup.tokenRequests), 1);

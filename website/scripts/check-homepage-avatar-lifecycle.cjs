@@ -125,7 +125,7 @@ async function main() {
       old.ready();
       return old.ask();
     });
-    assert.match(lateAnswer, /^No approved information/);
+    assert.match(lateAnswer, /^Discard this search result/);
     assert.equal(resourceRequests, 0);
     assert.equal(providerRequests, 0);
     assert.equal(await page.evaluate(() => window.avatarLifecycle.microphoneRequests), 1);
@@ -162,7 +162,7 @@ async function main() {
     await assertReleased(page, 1);
     await assertFallback(guide);
     await start.waitFor();
-    assert.match(await page.evaluate(() => window.avatarLifecycle.attempts[1].ask()), /^No approved information/);
+    assert.match(await page.evaluate(() => window.avatarLifecycle.attempts[1].ask()), /^Discard this search result/);
     assert.equal(await page.evaluate(() => window.avatarLifecycle.microphoneRequests), 2);
     assert.equal(sessionRequests.filter((request) => request.method() === 'POST').length, 2);
 
@@ -192,7 +192,7 @@ async function main() {
       old.ready();
       return old.ask();
     });
-    assert.match(afterNavigation, /^No approved information/);
+    assert.match(afterNavigation, /^Discard this search result/);
     assert.equal(await ready.isVisible(), false);
     assert.equal(await page.evaluate(() => window.avatarLifecycle.microphoneRequests), 4);
     assert.equal(sessionRequests.filter((request) => request.method() === 'POST').length, 4);
