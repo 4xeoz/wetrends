@@ -40,6 +40,7 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
 
   const { pathname, searchParams } = new URL(request.url);
   const listFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_CLOSE_FIXTURE;
+  const clipboardFixture = process.env.HOMEPAGE_AVATAR_SUBSTITUTE_SCENARIO === 'clipboard';
   const providerId = listFixture === 'delayed-list' || listFixture === 'fuzzy-list'
     ? (attempt.id.startsWith('a') ? 'b' : 'a') + attempt.id.slice(1)
     : attempt.id;
@@ -100,7 +101,7 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
 
   if (pathname === '/v1/knowledge/groups/aaaaaaaa-0000-4000-8000-000000000004/search' && request.method === 'POST') {
     const { query, limit } = await request.json();
-    if (typeof query !== 'string' || limit !== 3) return Response.json({}, { status: 400 });
+    if (typeof query !== 'string' || limit !== 9) return Response.json({}, { status: 400 });
     const shoot = eventAndPhotoshootSearchFixtures.find((fixture) => fixture.query.test(query));
     if (shoot) {
       const binding = shootFixtures.find(({ source }) => source.id === shoot.sourceId);
@@ -110,9 +111,17 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
         content: binding.source.factPassages.filter((passage) => shoot.passage.test(passage)).join('\n\n'),
       }]);
     }
+    const webDesignHit = {
+      documentId: WEB_DESIGN_DOCUMENT_ID,
+      filename: 'service-web-design.md',
+      content: 'Conversion-focused web design and development for London, Surrey and UK businesses, including custom websites, e-commerce and Next.js applications.',
+      score: 0.87,
+      chunkIndex: 0,
+      metadata: {},
+    };
     if (/\b(education|educational|nopeca|schools?|universit(?:y|ies)|admissions?)\b/i.test(query)) {
       // Semantic search can rank a broad education case for a narrower unsupported query.
-      return Response.json([{
+      const nopecaHit = {
         documentId: NOPECA_DOCUMENT_ID,
         filename: 'case-nopeca.md',
         content: [
@@ -122,16 +131,31 @@ export async function respondAsAnam(request: Request, attempt: AvatarAttempt) {
         score: 0.91,
         chunkIndex: 0,
         metadata: {},
-      }]);
+      };
+      const session = observedSessions.get(attempt);
+      if (clipboardFixture && session && /\bbefore this session ends\b/i.test(query)) {
+        session.stopTime = new Date().toISOString();
+        session.readsAfterStop = 1;
+      }
+      if (clipboardFixture && /\beducation clients\b/i.test(query)) {
+        return Response.json([nopecaHit, { ...nopecaHit, chunkIndex: 1 }, webDesignHit]);
+      }
+      if (clipboardFixture && /\beducation draft\b/i.test(query)) {
+        return Response.json([{ ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099' }]);
+      }
+      if (clipboardFixture && /\bnew education results\b/i.test(query)) {
+        return Response.json([{ ...nopecaHit, content: 'Nopeca doubled acceptance rates the first week after launch.' }]);
+      }
+      if (clipboardFixture && /\beducation team\b/i.test(query)) {
+        return Response.json([
+          { ...nopecaHit, documentId: 'malformed-document-id', score: 0.99 },
+          { ...nopecaHit, documentId: 'aaaaaaaa-0000-4000-8000-000000000099', score: 0.96 },
+          nopecaHit,
+        ]);
+      }
+      return Response.json([nopecaHit]);
     }
-    return Response.json([{
-      documentId: WEB_DESIGN_DOCUMENT_ID,
-      filename: 'service-web-design.md',
-      content: 'Conversion-focused web design and development for London, Surrey and UK businesses, including custom websites, e-commerce and Next.js applications.',
-      score: 0.87,
-      chunkIndex: 0,
-      metadata: {},
-    }]);
+    return Response.json([webDesignHit]);
   }
 
   return Response.json({}, { status: 404 });

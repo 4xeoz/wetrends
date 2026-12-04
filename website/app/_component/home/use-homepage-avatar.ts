@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createAvatarIdleMonitor } from '@/lib/homepage-avatar/client-idle';
 import { AvatarCapacityError, createAvatarProvider, type AvatarProvider } from '@/lib/homepage-avatar/client-provider';
 import {
-  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS, UUID_PATTERN, avatarConnectionTimeoutMs,
+  AVATAR_RESOURCES_PATH, AVATAR_SESSION_PATH, EVENT_ID_PATTERN, NO_RESOURCE_FACTS,
+  STALE_RESOURCE_RESULT, UUID_PATTERN, avatarConnectionTimeoutMs,
   type AvatarSession, type ResourceCard, type ResourceResolution,
 } from '@/lib/homepage-avatar/contract';
 
@@ -222,10 +223,10 @@ export function useHomepageAvatar() {
           setCards([]);
         },
         async findPublicResources(call) {
-          if (!isCurrent() || !attempt.ready || !attempt.turnId || call.correlationId !== attempt.turnId ||
-            call.sessionId !== attempt.sessionId || attempt.toolCalls.has(call.toolCallId)) {
-            return NO_RESOURCE_FACTS;
-          }
+          const isCurrentTurn = () => isCurrent() && attempt.ready && Boolean(attempt.turnId) &&
+            attempt.turnId === call.correlationId && call.sessionId === attempt.sessionId &&
+            attempt.provider?.getSessionId() === call.sessionId;
+          if (!isCurrentTurn() || attempt.toolCalls.has(call.toolCallId)) return STALE_RESOURCE_RESULT;
           attempt.toolCalls.add(call.toolCallId);
           attempt.toolRequest?.abort();
           setCards([]);
@@ -244,7 +245,7 @@ export function useHomepageAvatar() {
               toolCallId: string;
               correlationId: string;
             } : null;
-            if (isCurrent() && !controller.signal.aborted && attempt.turnId === call.correlationId &&
+            if (isCurrentTurn() && !controller.signal.aborted &&
               result?.sessionId === call.sessionId && result.toolCallId === call.toolCallId &&
               result.correlationId === call.correlationId && typeof result.facts === 'string') {
               setCards(result.cards);
@@ -253,7 +254,7 @@ export function useHomepageAvatar() {
           } catch {
             // The voice guide can acknowledge missing facts without retaining the query.
           }
-          return NO_RESOURCE_FACTS;
+          return isCurrentTurn() && !controller.signal.aborted ? NO_RESOURCE_FACTS : STALE_RESOURCE_RESULT;
         },
       });
       attempt.provider = provider;
