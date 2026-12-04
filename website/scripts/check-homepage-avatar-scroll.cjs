@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const origin = process.env.HOMEPAGE_AVATAR_TEST_ORIGIN;
 assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 const sessionPath = '/api/homepage-avatar/session/';
+const maxDockGap = 28;
 
 async function settleScroll(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -328,6 +329,11 @@ async function mediaFollowsScroll(browser) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1500, height: 1000 });
   await settleScroll(page);
+  // The enquiry can finish moving after the first dock placement update.
+  await page.waitForFunction(({ panel, stepLabel, maxGap }) => {
+    const gap = stepLabel.parentElement.getBoundingClientRect().top - panel.getBoundingClientRect().bottom;
+    return gap >= 0 && gap <= maxGap;
+  }, { panel: await guide.elementHandle(), stepLabel: await step.elementHandle(), maxGap: maxDockGap }, { timeout: 1_000 });
   await expectDocked(guide, step);
   await expectSameFocus(close);
 
@@ -383,7 +389,7 @@ async function expectDocked(guide, step) {
   assert.ok(Math.abs(panel.x - steps.left) < 2, `Guide aligns with the enquiry steps: ${JSON.stringify({ panel, steps })}`);
   assert.ok(Math.abs(panel.width - steps.width) < 2, `Guide fits the enquiry card width: ${JSON.stringify({ panel, steps })}`);
   const gap = steps.top - panel.y - panel.height;
-  assert.ok(gap >= 0 && gap <= 28, `Guide sits immediately above the enquiry steps: ${gap}px`);
+  assert.ok(gap >= 0 && gap <= maxDockGap, `Guide sits immediately above the enquiry steps: ${gap}px`);
 }
 
 async function idleDocksAboveSteps(browser) {
