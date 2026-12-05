@@ -29,7 +29,6 @@ export type AvatarAttempt = {
 
 const server = globalThis as typeof globalThis & {
   homepageAvatarAttempts?: Map<string, AvatarAttempt>;
-  homepageAvatarLiveReserved?: boolean;
 };
 const attempts = server.homepageAvatarAttempts ??= new Map<string, AvatarAttempt>();
 
@@ -62,9 +61,7 @@ export function setAvatarAttemptCookie(response: NextResponse, attempt: AvatarAt
 export function reserveAvatarAttempt(config: AvatarConfig) {
   const createdAt = Date.now();
   discardExpiredAttempts(createdAt);
-  if (config.mode === 'live' && server.homepageAvatarLiveReserved) return null;
   if (attempts.size >= 30) return null;
-  if (config.mode === 'live') server.homepageAvatarLiveReserved = true;
 
   const id = randomUUID();
   const browserProof = randomBytes(32).toString('base64url');
