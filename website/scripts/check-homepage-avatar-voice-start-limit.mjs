@@ -18,7 +18,7 @@ const knowledgeGroupId = 'voice-start-fixture-group';
 const twoStartCase = 'two Voice session starts exhaust a two-start limit';
 const caseName = process.argv[2];
 
-async function liveRoute(overrides = {}) {
+async function liveRoute(overrides = {}, { afterStartup } = {}) {
   const environment = {
     HOMEPAGE_AVATAR_ENABLED: 'true',
     HOMEPAGE_AVATAR_MODE: 'live',
@@ -90,6 +90,13 @@ async function liveRoute(overrides = {}) {
       return resolution.url.endsWith('.ts') ? { ...resolution, format: 'module-typescript' } : resolution;
     },
   });
+  if (afterStartup) {
+    process.env.NEXT_RUNTIME = 'nodejs';
+    const { register } = await import('../instrumentation.ts');
+    await register();
+    afterStartup(diagnostics);
+    await register();
+  }
   const { approvedSources } = await import('../lib/homepage-avatar/approved-sources.ts');
   const source = approvedSources.find(({ id }) => id === 'service:web-design');
   process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS ??= JSON.stringify([
@@ -182,6 +189,30 @@ const cases = {
   }),
   [twoStartCase]: () => exhaustLimit(2),
   'five Voice session starts exhaust a five-start limit': () => exhaustLimit(5),
+  'startup fixes the limit before the Voice session route loads': async () => {
+    const fixture = await liveRoute(enabledLimit('2'), {
+      afterStartup() {
+        process.env.HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT = '5';
+      },
+    });
+    await fixture.hangUp(await fixture.start());
+    await fixture.hangUp(await fixture.start());
+    await expectRejected(fixture, 429, undefined, 'capacity');
+    assert.equal(fixture.mints.length, 2);
+    assert.deepEqual(fixture.diagnostics, []);
+  },
+  'startup reports invalid limits once and keeps rejecting starts until restart': async () => {
+    const fixture = await liveRoute(enabledLimit('1'), {
+      afterStartup(diagnostics) {
+        assert.equal(diagnostics.length, 1);
+        assert.match(diagnostics[0], /VOICE_START_LIMIT_COUNT.*at least 2/i);
+        process.env.HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT = '2';
+      },
+    });
+    await expectRejected(fixture, 503);
+    assert.equal(fixture.mints.length, 0);
+    assert.equal(fixture.diagnostics.length, 1);
+  },
   'the largest safe start limit admits a Voice session': async () => {
     const fixture = await liveRoute(enabledLimit('9007199254740991'));
     await fixture.hangUp(await fixture.start());
