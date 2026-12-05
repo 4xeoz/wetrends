@@ -29,6 +29,7 @@ export type AvatarAttempt = {
 
 const server = globalThis as typeof globalThis & {
   homepageAvatarAttempts?: Map<string, AvatarAttempt>;
+  homepageAvatarLiveStartReservations?: number;
 };
 const attempts = server.homepageAvatarAttempts ??= new Map<string, AvatarAttempt>();
 
@@ -63,6 +64,10 @@ export function reserveAvatarAttempt(config: AvatarConfig) {
   discardExpiredAttempts(createdAt);
   if (attempts.size >= 30) return null;
 
+  const { voiceStartLimit } = config;
+  const liveStartReservations = server.homepageAvatarLiveStartReservations ?? 0;
+  if (voiceStartLimit !== null && liveStartReservations >= voiceStartLimit) return null;
+
   const id = randomUUID();
   const browserProof = randomBytes(32).toString('base64url');
   const attempt: AvatarAttempt = {
@@ -82,6 +87,8 @@ export function reserveAvatarAttempt(config: AvatarConfig) {
     resourceSearches: 0,
   };
   attempts.set(id, attempt);
+  // Keep the cumulative count even after mint failure, hangup, or attempt expiry.
+  if (voiceStartLimit !== null) server.homepageAvatarLiveStartReservations = liveStartReservations + 1;
   attempt.corpusMonitor = setInterval(() => {
     if (Date.now() >= attempt.expiresAt) {
       discardExpiredAttempts(Date.now());

@@ -7,12 +7,15 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const origin = 'http://127.0.0.1:4521';
-const endpoint = `${origin}/api/homepage-avatar/session/`;
+const avatarApi = `${origin}/api/homepage-avatar`;
+const endpoint = `${avatarApi}/session/`;
 const apiKey = 'synthetic-only-api-key';
 const apiKeyId = 'b0000000-0000-4000-8000-000000000001';
 const personaId = 'b0000000-0000-4000-8000-000000000002';
 const documentId = 'b0000000-0000-4000-8000-000000000003';
 const organizationId = 'voice-start-fixture-org';
+const knowledgeGroupId = 'voice-start-fixture-group';
+const twoStartCase = 'two Voice session starts exhaust a two-start limit';
 const caseName = process.argv[2];
 
 async function liveRoute(overrides = {}) {
@@ -24,7 +27,7 @@ async function liveRoute(overrides = {}) {
     HOMEPAGE_AVATAR_ANAM_KEY_ID: apiKeyId,
     HOMEPAGE_AVATAR_ANAM_PERSONA_ID: personaId,
     HOMEPAGE_AVATAR_ANAM_ORGANIZATION_ID: organizationId,
-    HOMEPAGE_AVATAR_ANAM_KNOWLEDGE_GROUP_ID: 'voice-start-fixture-group',
+    HOMEPAGE_AVATAR_ANAM_KNOWLEDGE_GROUP_ID: knowledgeGroupId,
     ANAM_API_KEY: apiKey,
     ...overrides,
   };
@@ -61,6 +64,9 @@ async function liveRoute(overrides = {}) {
         });
         return Response.json({ sessionToken: `synthetic-only.${id}` });
       }
+      if (request.method === 'POST' && url.pathname === `/v1/knowledge/groups/${knowledgeGroupId}/search`) {
+        return Response.json([{ documentId, content: source.factPassages[0] }]);
+      }
       const session = sessions.get(url.pathname.split('/').at(-1));
       assert.ok(request.method === 'GET' && url.pathname.startsWith('/v1/sessions/') && session,
         `Unexpected provider request: ${request.method} ${url.pathname}`);
@@ -90,11 +96,13 @@ async function liveRoute(overrides = {}) {
     { sourceId: source.id, sourceRevision: source.revision, documentId },
   ]);
   const { NextRequest } = await import('next/server.js');
-  const { POST, DELETE } = await import('../app/api/homepage-avatar/session/route.ts');
+  const { GET, POST, DELETE } = await import('../app/api/homepage-avatar/session/route.ts');
+  const { POST: resolveResource } = await import('../app/api/homepage-avatar/resources/route.ts');
+  const { GET: openResource } = await import('../app/api/homepage-avatar/destination/route.ts');
   loader.deregister();
 
-  function request(method, { headers, body } = {}) {
-    return new NextRequest(endpoint, {
+  function request(method, { url = endpoint, headers, body } = {}) {
+    return new NextRequest(url, {
       method,
       headers: { host: new URL(origin).host, origin, 'sec-fetch-site': 'same-origin', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -128,7 +136,7 @@ async function liveRoute(overrides = {}) {
     });
   }
 
-  return { POST, request, start, hangUp, mints, mintStatuses, providerErrors, diagnostics };
+  return { GET, POST, resolveResource, openResource, request, start, hangUp, mints, mintStatuses, providerErrors, diagnostics };
 }
 
 async function startsAfterHangUp(overrides) {
@@ -152,12 +160,121 @@ async function expectRejected(fixture, status, headers, error = 'unavailable') {
   assert.deepEqual(fixture.providerErrors, []);
 }
 
+function enabledLimit(count) {
+  return {
+    HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED: 'true',
+    HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT: count,
+  };
+}
+
+async function exhaustLimit(limit) {
+  const fixture = await liveRoute(enabledLimit(String(limit)));
+  for (let index = 0; index < limit; index++) await fixture.hangUp(await fixture.start());
+  await expectRejected(fixture, 429, undefined, 'capacity');
+  assert.equal(fixture.mints.length, limit);
+}
+
 const cases = {
   'six sequential Voice session starts with the limit flag unset': () => startsAfterHangUp(),
   'an explicit false ignores the configured voice start count': () => startsAfterHangUp({
     HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED: 'false',
     HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT: '2',
   }),
+  [twoStartCase]: () => exhaustLimit(2),
+  'five Voice session starts exhaust a five-start limit': () => exhaustLimit(5),
+  'the largest safe start limit admits a Voice session': async () => {
+    const fixture = await liveRoute(enabledLimit('9007199254740991'));
+    await fixture.hangUp(await fixture.start());
+    assert.equal(fixture.mints.length, 1);
+  },
+  'concurrent requests across browsers share the last available start': async () => {
+    const fixture = await liveRoute(enabledLimit('2'));
+    await fixture.hangUp(await fixture.start());
+    const responses = await Promise.all([
+      fixture.POST(fixture.request('POST')),
+      fixture.POST(fixture.request('POST')),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 429]);
+    const rejected = responses.find(({ status }) => status === 429);
+    assert.deepEqual(await rejected.json(), { error: 'capacity' });
+    assert.equal(rejected.headers.get('set-cookie'), null);
+    assert.equal(fixture.mints.length, 2);
+    assert.deepEqual(fixture.providerErrors, []);
+  },
+  'rejected origins and invalid corpus do not use any starts': async () => {
+    const fixture = await liveRoute(enabledLimit('2'));
+    await expectRejected(fixture, 403, { origin: 'https://foreign.example' });
+    const bindings = process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS;
+    process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS = '[]';
+    await expectRejected(fixture, 503);
+    process.env.HOMEPAGE_AVATAR_ANAM_SOURCE_BINDINGS = bindings;
+    assert.equal(fixture.mints.length, 0);
+    await fixture.hangUp(await fixture.start());
+    await fixture.hangUp(await fixture.start());
+    await expectRejected(fixture, 429, undefined, 'capacity');
+    assert.equal(fixture.mints.length, 2);
+  },
+  'a failed Anam mint uses one of the two starts': async () => {
+    const fixture = await liveRoute(enabledLimit('2'));
+    fixture.mintStatuses.push(500);
+    await expectRejected(fixture, 503);
+    await fixture.hangUp(await fixture.start());
+    await expectRejected(fixture, 429, undefined, 'capacity');
+    assert.equal(fixture.mints.length, 2);
+  },
+  'an open Voice session can ask for and open a Resource Card and end after quota exhaustion': async () => {
+    const fixture = await liveRoute(enabledLimit('2'));
+    await fixture.hangUp(await fixture.start());
+    const attempt = await fixture.start();
+    await expectRejected(fixture, 429, undefined, 'capacity');
+
+    const { attemptId, sessionId, cookie } = attempt;
+    const headers = { cookie };
+    const statusUrl = `${endpoint}?attemptId=${attemptId}`;
+    const unowned = await fixture.GET(fixture.request('GET', { url: statusUrl }));
+    assert.equal((await unowned.json()).attemptStatus, 'unavailable');
+    const status = await fixture.GET(fixture.request('GET', { url: statusUrl, headers }));
+    assert.equal((await status.json()).attemptStatus, 'current');
+
+    const resourceRequest = {
+      url: `${avatarApi}/resources/`,
+      body: {
+        attemptId, sessionId, toolCallId: 'quota-tool-call', correlationId: 'quota-turn',
+        query: 'Do you build e-commerce websites?', candidateResourceIds: ['service:web-design'],
+      },
+    };
+    const unownedResource = await fixture.resolveResource(fixture.request('POST', resourceRequest));
+    assert.equal(unownedResource.status, 404);
+    const resource = await fixture.resolveResource(fixture.request('POST', { ...resourceRequest, headers }));
+    assert.equal(resource.status, 200);
+    const { facts, cards, sessionId: resourceSession } = await resource.json();
+    assert.equal(resourceSession, sessionId);
+    assert.match(facts, /e-commerce/);
+    assert.equal(cards.length, 1);
+
+    const url = new URL(cards[0].href, origin).href;
+    const unownedCard = await fixture.openResource(fixture.request('GET', { url }));
+    assert.equal(unownedCard.headers.get('location'), '/#contact');
+    const card = await fixture.openResource(fixture.request('GET', { url, headers }));
+    assert.equal(card.status, 303);
+    assert.equal(card.headers.get('location'), '/services/web-design/');
+    await fixture.hangUp(attempt);
+    await expectRejected(fixture, 429, undefined, 'capacity');
+    assert.equal(fixture.mints.length, 2);
+  },
+  'expired attempts do not restore the cumulative allowance': async () => {
+    const fixture = await liveRoute(enabledLimit('2'));
+    await fixture.start();
+    const { attemptId, cookie } = await fixture.start();
+    const now = Date.now();
+    Date.now = () => now + 6 * 60_000;
+    const status = await fixture.GET(fixture.request('GET', {
+      url: `${endpoint}?attemptId=${attemptId}`, headers: { cookie },
+    }));
+    assert.equal((await status.json()).attemptStatus, 'unavailable');
+    await expectRejected(fixture, 429, undefined, 'capacity');
+    assert.equal(fixture.mints.length, 2);
+  },
   'a configured provider still requires the exact request source': async () => {
     const fixture = await liveRoute();
     await expectRejected(fixture, 403, { host: 'localhost:4521' });
@@ -199,7 +316,11 @@ const unavailableConfigurations = [
   ['legacy five-attempt approval', { HOMEPAGE_AVATAR_LIVE_GATE: 'approved-five-attempts' }, /LIVE_GATE=approved.*migrat/i],
   ['malformed limit flag', { HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED: 'invalid-fixture-value' }, /VOICE_START_LIMIT_ENABLED.*true.*false/i],
   ['empty limit flag', { HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED: '' }, /VOICE_START_LIMIT_ENABLED.*true.*false/i],
-  ['limit enforcement pending', { HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED: 'true' }, /VOICE_START_LIMIT_ENABLED.*not supported/i],
+  ...[
+    ['missing', undefined], ['empty', ''], ['non-numeric', 'invalid-fixture-value'],
+    ['one', '1'], ['zero', '0'], ['negative', '-2'], ['fractional', '2.5'],
+    ['exponential', '2e1'], ['hexadecimal', '0x2'], ['above safe integer', '9007199254740992'],
+  ].map(([name, value]) => [`${name} limit count`, enabledLimit(value), /VOICE_START_LIMIT_COUNT.*safe decimal integer.*at least 2/i]),
 ];
 
 for (const [name, overrides, diagnostic] of unavailableConfigurations) {
@@ -216,16 +337,20 @@ for (const [name, overrides, diagnostic] of unavailableConfigurations) {
 }
 
 if (caseName === undefined) {
-  for (const name of Object.keys(cases)) {
-    test(name, () => {
-      // Never forward local env files, account settings or credentials to the child.
-      const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], {
-        env: {}, encoding: 'utf8', timeout: 20_000,
-      });
-      assert.ifError(child.error);
-      assert.equal(child.status, 0, child.stderr || child.stdout);
+  function runCase(name) {
+    // Never forward local env files, account settings or credentials to the child.
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], {
+      env: {}, encoding: 'utf8', timeout: 20_000,
     });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr || child.stdout);
   }
+
+  for (const name of Object.keys(cases)) test(name, () => runCase(name));
+  test('a new server process has a fresh two-start allowance', () => {
+    runCase(twoStartCase);
+    runCase(twoStartCase);
+  });
 } else {
   await cases[caseName]();
 }

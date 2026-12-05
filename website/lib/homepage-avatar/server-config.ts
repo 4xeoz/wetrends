@@ -15,6 +15,7 @@ export type AvatarProviderConfig = {
   knowledgeGroupId: string;
   origin: URL;
   mode: 'live' | 'substitute';
+  voiceStartLimit: number | null;
 };
 
 const PROVIDER_NAMESPACE_PATTERN = /^[a-z0-9_-]{1,128}$/i;
@@ -39,25 +40,32 @@ const substituteScope = {
   knowledgeGroupId: SUBSTITUTE_KNOWLEDGE_GROUP_ID,
 };
 
-function readLiveVoiceApproval() {
+function readLiveVoicePolicy(): Pick<AvatarProviderConfig, 'voiceStartLimit'> | null {
   const gate = process.env.HOMEPAGE_AVATAR_LIVE_GATE;
   if (gate === 'approved-single-attempt' || gate === 'approved-five-attempts') {
     console.error('[Homepage Avatar] Replace the legacy live gate with HOMEPAGE_AVATAR_LIVE_GATE=approved after reviewing the voice start limit migration in the website README.');
   }
-  if (gate !== 'approved') return false;
+  if (gate !== 'approved') return null;
 
   const enabled = process.env.HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED;
-  if (enabled === undefined || enabled === 'false') return true;
-  if (enabled === 'true') {
-    console.error('[Homepage Avatar] HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED=true is not supported in this version.');
-  } else {
+  if (enabled === undefined || enabled === 'false') return { voiceStartLimit: null };
+  if (enabled !== 'true') {
     console.error('[Homepage Avatar] HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED must be true or false when set.');
+    return null;
   }
-  return false;
+
+  const count = process.env.HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT ?? '';
+  const voiceStartLimit = Number(count);
+  if (!/^\d+$/.test(count) || !Number.isSafeInteger(voiceStartLimit) || voiceStartLimit < 2) {
+    console.error('[Homepage Avatar] HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT must be a safe decimal integer of at least 2 when the limit is enabled.');
+    return null;
+  }
+  return { voiceStartLimit };
 }
 
-const liveVoiceApproved = isHomepageAvatarEnabled() &&
-  process.env.HOMEPAGE_AVATAR_MODE === 'live' && readLiveVoiceApproval();
+const liveVoicePolicy = isHomepageAvatarEnabled() && process.env.HOMEPAGE_AVATAR_MODE === 'live'
+  ? readLiveVoicePolicy()
+  : null;
 
 export function getAvatarProviderConfig(): AvatarProviderConfig | null {
   if (!isHomepageAvatarEnabled()) return null;
@@ -66,9 +74,9 @@ export function getAvatarProviderConfig(): AvatarProviderConfig | null {
   if (!origin) return null;
 
   const mode = process.env.HOMEPAGE_AVATAR_MODE;
-  if (mode === 'substitute') return { origin, mode, ...substituteScope };
+  if (mode === 'substitute') return { origin, mode, voiceStartLimit: null, ...substituteScope };
 
-  if (mode !== 'live' || !liveVoiceApproved) return null;
+  if (mode !== 'live' || !liveVoicePolicy) return null;
 
   const apiKey = process.env.ANAM_API_KEY;
   const apiKeyId = process.env.HOMEPAGE_AVATAR_ANAM_KEY_ID ?? '';
@@ -78,7 +86,7 @@ export function getAvatarProviderConfig(): AvatarProviderConfig | null {
   if (!apiKey || ![apiKeyId, personaId].every((id) => UUID_PATTERN.test(id))) return null;
   if (![organizationId, knowledgeGroupId].every((id) => PROVIDER_NAMESPACE_PATTERN.test(id))) return null;
   if ([apiKeyId, organizationId, personaId, knowledgeGroupId].some(isSubstituteId)) return null;
-  return { origin, mode, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId };
+  return { origin, mode, ...liveVoicePolicy, apiKey, apiKeyId, organizationId, personaId, knowledgeGroupId };
 }
 
 export function getAvatarConfig(provider: AvatarProviderConfig): AvatarConfig | null {

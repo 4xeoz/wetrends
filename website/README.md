@@ -56,9 +56,20 @@ Live validation uses an authorised, controlled loopback run and a saved Persona 
 
 For an approved live run, set `HOMEPAGE_AVATAR_LIVE_GATE=approved` at server startup. Omit `HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED` or set it to `false` to allow repeated sequential Voice sessions in one process. The server ignores `HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT` in this mode. Confirm the previous session reached its provider terminal state before the next Start, and stay within the operator's approved allowance and provider capacity.
 
-Both `approved-single-attempt` and `approved-five-attempts` block live starts and log a migration message. Switch to `approved` only after choosing the intended start policy. The former single-attempt setup requires an explicit decision about allowing repeated starts. If the former five-start allowance must be enforced, use a version with cumulative limits and set `HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED=true` and `HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT=5`. This version blocks starts when the flag is `true` or malformed. Restart the server after changing these settings.
+To set a cumulative limit, add one of these pairs to the approved live server's startup environment.
 
-Run `node --test scripts/check-homepage-avatar-voice-start-limit.mjs` from `website/` to verify live route configuration, sequential starts and hangups, and capacity responses with a fake Anam transport.
+| Allowed starts per server process | `HOMEPAGE_AVATAR_VOICE_START_LIMIT_ENABLED` | `HOMEPAGE_AVATAR_VOICE_START_LIMIT_COUNT` |
+| --- | --- | --- |
+| 2 | `true` | `2` |
+| 5 | `true` | `5` |
+
+With `true`, enter the count in decimal digits as a safe integer from `2` through `9007199254740991`. A missing or invalid count or a flag other than `true` or `false` blocks live starts and logs a configuration diagnostic. Restart the server to apply configuration changes.
+
+Every validated request that reserves a live token attempt uses one start, even if token minting fails, times out, or the call never connects. All browser tabs share the same count. Refreshing or hanging up leaves the count in place. A new server process starts with a fresh allowance. Once the allowance is used, new starts return HTTP `429` before contacting Anam. An open Voice session can still receive questions, open Resource Cards, and end. Anam account capacity, the single-use token and its expiry, and the server's separate limit on unexpired attempts apply in either start mode.
+
+Both `approved-single-attempt` and `approved-five-attempts` block live starts and log a migration message. To retain the former five-start allowance, switch the gate to `approved` and use the five-start settings above. For the former single-attempt setup, review the approved allowance before switching to `approved`. Choose `false` or configure an approved limit of at least `2`.
+
+Run `node --test scripts/check-homepage-avatar-voice-start-limit.mjs` from `website/` to verify route approval, cumulative start limits, concurrent starts, and existing Voice session behavior with a synthetic Anam transport.
 
 Use the [controlled English acceptance runbook](docs/homepage-avatar-english-acceptance.md) for provider preflight, the spoken homepage and withdrawal scenarios, and the release decision. Public voice requires a separate rollout decision and deployment configuration.
 
