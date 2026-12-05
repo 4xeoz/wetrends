@@ -399,7 +399,7 @@ async function openResourceTab(page, pathname, activate) {
   assert.equal(page.context().pages().length, 2);
   await tab.bringToFront();
   await page.bringToFront();
-  await tab.close();
+  return tab;
 }
 
 async function checkResourceLinks(browser) {
@@ -430,7 +430,8 @@ async function checkResourceLinks(browser) {
       if (mobile) {
         await ask('photoshoots-link', 'Can you take individual headshots and a group photo for our team?', ['public:photoshoots']);
         const photoshoots = clipboard.getByRole('link', { name: /Photoshoots/ });
-        await openResourceTab(page, '/photoshoots/', () => photoshoots.tap());
+        const photoshootsTab = await openResourceTab(page, '/photoshoots/', () => photoshoots.tap());
+        await photoshootsTab.close();
         await expect(photoshoots).toHaveAccessibleDescription('Opens in a new tab');
         await close.waitFor();
         continue;
@@ -463,7 +464,7 @@ async function checkResourceLinks(browser) {
         await expect(guide).toHaveAttribute('data-avatar-placement', placement);
         await nopeca.scrollIntoViewIfNeeded();
         const y = await page.evaluate(() => scrollY);
-        await openResourceTab(page, '/case-studies/nopeca/', () => nopeca.click());
+        const tab = await openResourceTab(page, '/case-studies/nopeca/', () => nopeca.click());
         assert.equal(page.url(), `${origin}/`);
         assert.equal(await page.evaluate((root) => document.documentElement === root, documentElement), true);
         assert.equal(await page.evaluate(() => scrollY), y);
@@ -474,23 +475,27 @@ async function checkResourceLinks(browser) {
         await expect(nopeca).toBeVisible();
         await expect(webDesign).toBeVisible();
         await expect(close).toBeVisible();
+        return tab;
       };
 
-      await openNopeca('hero');
+      const heroNopecaTab = await openNopeca('hero');
+      await heroNopecaTab.close();
       await expect(nopeca).toHaveAccessibleDescription('Opens in a new tab');
       await resources.focus();
       await page.keyboard.press('Tab');
       await expect(nopeca).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(webDesign).toBeFocused();
-      await openResourceTab(page, '/services/web-design/', () => page.keyboard.press('Enter'));
+      const webDesignTab = await openResourceTab(page, '/services/web-design/', () => page.keyboard.press('Enter'));
+      await webDesignTab.close();
 
       await scrollToServices(page);
-      await openNopeca('corner');
+      const cornerNopecaTab = await openNopeca('corner');
+      await cornerNopecaTab.close();
       await page.locator('#homepage-avatar-contact-slot').evaluate((slot) => {
         window.scrollBy({ top: slot.getBoundingClientRect().top - 205, behavior: 'instant' });
       });
-      await openNopeca('contact');
+      const contactNopecaTab = await openNopeca('contact');
 
       assert.equal(voiceStarts, 1);
       assert.equal(await page.evaluate(() => window.clipboardJourney.microphoneRequests()), 1);
@@ -510,8 +515,13 @@ async function checkResourceLinks(browser) {
       }, reply);
       assert.match(facts, /photography and video for conferences, launches, awards and company events/i);
       await expect(captions.getByText(reply, { exact: true })).toBeVisible();
+      assert.equal(context.pages().length, 2);
+      assert.equal(contactNopecaTab.isClosed(), false);
+      assert.equal(contactNopecaTab.url(), `${origin}/case-studies/nopeca/`);
+      await contactNopecaTab.close();
       const events = clipboard.getByRole('link', { name: /Corporate Events/ });
-      await openResourceTab(page, '/events/corporate/', () => events.click());
+      const eventsTab = await openResourceTab(page, '/events/corporate/', () => events.click());
+      await eventsTab.close();
       await close.click();
       await guide.getByText('Voice conversation ended.').waitFor();
     } finally {
