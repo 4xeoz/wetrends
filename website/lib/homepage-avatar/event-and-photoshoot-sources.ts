@@ -1,6 +1,7 @@
 import { corporateEventFaqs, corporateEventsDescription, corporateEventsPathname } from '../corporate-events-public-copy';
 import {
-  photoshootLocationTerms, photoshootsDescription, photoshootsPathname, photoshootSteps, teamHeadshots,
+  photoshootLocationTerms, photoshootPublicationTerms, photoshootsDescription, photoshootsPathname, photoshootSteps,
+  teamHeadshots,
 } from '../photoshoots-public-copy';
 import { projectPublicSource } from './source-projection';
 
@@ -12,7 +13,7 @@ const portfolioTopic = /\b(?:portfolio|case stud(?:y|ies)|examples?|past work)\b
 const events = projectPublicSource({
   id: 'public:events',
   heading: 'Corporate Events',
-  facts: [corporateEventsDescription, ...corporateEventFaqs.map(({ answer }) => answer)],
+  facts: [corporateEventsDescription, ...corporateEventFaqs.map(({ question, answer }) => `Corporate Events FAQ — ${question}\n${answer}`)],
   card: {
     title: 'Corporate Events',
     summary: corporateEventsDescription,
@@ -28,8 +29,9 @@ const photoshoots = projectPublicSource({
   facts: [
     photoshootsDescription,
     `${teamHeadshots.title}. ${teamHeadshots.copy}`,
-    ...photoshootSteps.map(([, , copy]) => copy),
+    ...photoshootSteps.map(([, title, copy]) => `Photoshoot planning, ${title}: ${copy}`),
     photoshootLocationTerms,
+    ...photoshootPublicationTerms.map((term) => `WeTrends photoshoots: ${term}.`),
   ],
   card: {
     title: 'Photoshoots',

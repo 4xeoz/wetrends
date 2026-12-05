@@ -17,3 +17,9 @@ export const photoshootSteps = [
 
 export const photoshootLocationTerms =
   'We serve clients across London and Surrey and confirm the location, access and travel requirements in the quote.';
+
+export const photoshootPublicationTerms = [
+  'Clear usage and deliverables in the quote',
+  'AI supporting visuals never presented as client work',
+  'Real galleries published only with client permission',
+] as const;

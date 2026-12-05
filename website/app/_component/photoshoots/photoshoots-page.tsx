@@ -2,7 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, Camera, Check, ImageIcon, MapPin, Sparkles, Users } from 'lucide-react';
 import ContactForm from '@/app/_component/home/contact-form';
-import { photoshootSteps, teamHeadshots } from '@/lib/photoshoots-public-copy';
+import { photoshootPublicationTerms, photoshootSteps, teamHeadshots } from '@/lib/photoshoots-public-copy';
 
 const shootTypes = [
   {
@@ -106,7 +106,7 @@ export default function PhotoshootsPage() {
 
       <section className="bg-[#C72C5B] py-16 text-white">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-3 lg:px-8">
-          {['Clear usage and deliverables in the quote', 'AI supporting visuals never presented as client work', 'Real galleries published only with client permission'].map((item) => (
+          {photoshootPublicationTerms.map((item) => (
             <p key={item} className="flex items-start gap-3 text-sm font-semibold leading-relaxed"><Check className="mt-0.5 h-5 w-5 shrink-0" /> {item}</p>
           ))}
         </div>

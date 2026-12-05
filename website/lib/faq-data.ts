@@ -1,6 +1,9 @@
 // FAQ content for /questions — shared between the page UI and the
 // FAQPage JSON-LD emitted by the server component.
 
+export const brandIdentityDefinition = 'Branding is the overall experience people have with your business. Brand identity is the visual system — your logo, colours, typography, photography style — that makes that experience recognisable.';
+export const answerEngineOptimisationDefinition = "Answer Engine Optimisation (AEO) is about making your content easy for AI tools like ChatGPT, Perplexity, and Google's AI Overviews to find, understand, and cite.";
+
 export const faqs = [
   {
     question: 'What does WeTrends actually do?',
@@ -15,7 +18,7 @@ export const faqs = [
   {
     question: 'What is the difference between branding and brand identity?',
     answer:
-      "Branding is the overall experience people have with your business. Brand identity is the visual system — your logo, colours, typography, photography style — that makes that experience recognisable. You can have great branding with a weak identity, and vice versa. We build both, but we always start with the brand identity because that's what people see first.",
+      `${brandIdentityDefinition} You can have great branding with a weak identity, and vice versa. We build both, but we always start with the brand identity because that's what people see first.`,
   },
   {
     question: 'How much should a small business spend on a website in the UK?',
@@ -40,7 +43,7 @@ export const faqs = [
   {
     question: 'What is answer engine optimisation?',
     answer:
-      "Answer Engine Optimisation (AEO) is about making your content easy for AI tools like ChatGPT, Perplexity, and Google's AI Overviews to find, understand, and cite. Unlike traditional SEO which chases Google rankings, AEO focuses on being the source AI models reference when people ask questions. It means writing clear, direct answers, using proper structure, and covering topics comprehensively.",
+      `${answerEngineOptimisationDefinition} Unlike traditional SEO which chases Google rankings, AEO focuses on being the source AI models reference when people ask questions. It means writing clear, direct answers, using proper structure, and covering topics comprehensively.`,
   },
 ];
 

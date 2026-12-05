@@ -45,4 +45,23 @@ for (const [sourceId, pathname, approvedDetail] of expectedSources) {
 }
 assert.notEqual(run('--source', 'case:unpublished-education').status, 0);
 assert.notEqual(run('--source', 'faq:pricing').status, 0);
+
+const checksForExpandedFacts = [
+  ['service:video-production', /Formats and cut-downs.*Scope, review rounds and delivery dates are agreed/s],
+  ['service:brand-identity', /Brand identity is the visual system/],
+  ['service:web-design', /Layouts and interactions are designed for small screens/],
+  ['service:social-media', /Campaign goals, tracking and reporting are agreed before launch/],
+  ['service:animation', /Motion systems can be adapted for web, presentations and social formats/],
+  ['service:content-strategy', /Answer Engine Optimisation \(AEO\)/],
+  ['case:nopeca', /Nopeca project details: London, UK, 2026/],
+  ['public:events', /Can you deliver images during the event\?\nAdd fast previews/],
+  ['public:photoshoots', /Clear usage and deliverables in the quote.*Real galleries published only with client permission/s],
+];
+for (const [sourceId, facts] of checksForExpandedFacts) {
+  const document = run('--source', sourceId);
+  assert.equal(document.status, 0, document.stderr);
+  assert.match(document.stdout, facts);
+  assert.doesNotMatch(document.stdout, /£3,000|£15,000|6 to 12 weeks/);
+}
+
 console.log('PASS deterministic homepage Avatar export for six services, five cases, Corporate Events and Photoshoots');

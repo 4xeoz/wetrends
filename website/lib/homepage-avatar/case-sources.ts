@@ -16,6 +16,7 @@ function projectCaseSource(study: CaseStudy) {
     facts: [
       `${study.client} is a published WeTrends case study in ${study.industry}. The service was ${study.service}.\n${study.description}`,
       `Published deliverables: ${study.deliverables.join(', ')}.`,
+      `${study.client} project details: ${study.location}, ${study.year}.`,
       `${study.client} project challenge: ${study.challenge}`,
       ...study.approach.map(({ title, description }) => `${study.client} approach, ${title}: ${description}`),
     ],
