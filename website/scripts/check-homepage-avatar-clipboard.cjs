@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { expect } = require('playwright/test');
 
 const origin = process.env.HOMEPAGE_AVATAR_TEST_ORIGIN;
 assert.match(origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -388,10 +389,146 @@ async function checkDockWithOpenClipboard(browser) {
   console.log('PASS open Clipboard fits above the form steps and keeps Close clickable through docking in both directions on desktop and mobile');
 }
 
+async function openResourceTab(page, pathname, activate) {
+  const [tab] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 8_000 }),
+    activate(),
+  ]);
+  await tab.waitForURL(`${origin}${pathname}`, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+  assert.equal(await tab.evaluate(() => window.opener), null);
+  assert.equal(page.context().pages().length, 2);
+  await tab.bringToFront();
+  await page.bringToFront();
+  await tab.close();
+}
+
+async function checkResourceLinks(browser) {
+  for (const mobile of [false, true]) {
+    const context = await browser.newContext({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce',
+    });
+    try {
+      await context.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage();
+      await page.addInitScript(installClipboardSubstitute);
+      let voiceStarts = 0;
+      page.on('request', (request) => {
+        if (request.url() === `${origin}/api/homepage-avatar/session/` && request.method() === 'POST') voiceStarts += 1;
+      });
+      await page.goto(origin);
+      await page.getByRole('button', { name: 'Decline', exact: true }).click();
+      const guide = page.getByRole('region', { name: 'WeTrends AI guide' });
+      const clipboard = guide.getByRole('region', { name: 'Resources' });
+      const close = guide.getByRole('button', { name: 'Close voice guide' });
+      await guide.getByRole('button', { name: 'Talk To Your Guide' }).click();
+      await guide.getByText('Ready. Ask a question in English.').waitFor();
+      const ask = (correlationId, query, candidateResourceIds) => page.evaluate(
+        (call) => window.clipboardJourney.ask(call), { correlationId, query, candidateResourceIds },
+      );
+
+      if (mobile) {
+        await ask('photoshoots-link', 'Can you take individual headshots and a group photo for our team?', ['public:photoshoots']);
+        const photoshoots = clipboard.getByRole('link', { name: /Photoshoots/ });
+        await openResourceTab(page, '/photoshoots/', () => photoshoots.tap());
+        await expect(photoshoots).toHaveAccessibleDescription('Opens in a new tab');
+        await close.waitFor();
+        continue;
+      }
+
+      const captions = guide.getByRole('region', { name: 'Live captions' });
+      const composer = guide.getByRole('textbox', { name: 'Type a question' });
+      const resources = guide.getByRole('button', { name: 'Hide resources' });
+      const nopeca = clipboard.getByRole('link', { name: /Nopeca/ });
+      const webDesign = clipboard.getByRole('link', { name: /Web Design/ });
+      const caption = 'Nopeca is an education website case study.';
+      const draft = 'Do you offer photography and video for a corporate conference?';
+      await ask('education-links', 'Do you design websites for education clients, and what web design services do you offer?',
+        ['case:nopeca', 'service:web-design']);
+      await page.evaluate((content) => {
+        window.clipboardJourney.caption({
+          role: 'user', id: 'education-question', correlationId: 'education-links', content: 'What can you show me?',
+        });
+        window.clipboardJourney.caption({
+          role: 'persona', id: 'education-reply', correlationId: 'education-links', content,
+        });
+      }, caption);
+      await captions.getByText(caption, { exact: true }).waitFor();
+      await composer.fill(draft);
+      const documentElement = await page.locator('html').elementHandle();
+      const player = await guide.locator('video').elementHandle();
+      const sessionId = await page.evaluate(() => window.clipboardJourney.sessionId);
+
+      const openNopeca = async (placement) => {
+        await expect(guide).toHaveAttribute('data-avatar-placement', placement);
+        await nopeca.scrollIntoViewIfNeeded();
+        const y = await page.evaluate(() => scrollY);
+        await openResourceTab(page, '/case-studies/nopeca/', () => nopeca.click());
+        assert.equal(page.url(), `${origin}/`);
+        assert.equal(await page.evaluate((root) => document.documentElement === root, documentElement), true);
+        assert.equal(await page.evaluate(() => scrollY), y);
+        assert.equal(await guide.locator('video').evaluate((video, original) => video === original, player), true);
+        await expect(captions.getByText(caption, { exact: true })).toBeVisible();
+        await expect(composer).toHaveValue(draft);
+        await expect(resources).toHaveAttribute('aria-expanded', 'true');
+        await expect(nopeca).toBeVisible();
+        await expect(webDesign).toBeVisible();
+        await expect(close).toBeVisible();
+      };
+
+      await openNopeca('hero');
+      await expect(nopeca).toHaveAccessibleDescription('Opens in a new tab');
+      await resources.focus();
+      await page.keyboard.press('Tab');
+      await expect(nopeca).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(webDesign).toBeFocused();
+      await openResourceTab(page, '/services/web-design/', () => page.keyboard.press('Enter'));
+
+      await scrollToServices(page);
+      await openNopeca('corner');
+      await page.locator('#homepage-avatar-contact-slot').evaluate((slot) => {
+        window.scrollBy({ top: slot.getBoundingClientRect().top - 205, behavior: 'instant' });
+      });
+      await openNopeca('contact');
+
+      assert.equal(voiceStarts, 1);
+      assert.equal(await page.evaluate(() => window.clipboardJourney.microphoneRequests()), 1);
+      await guide.getByRole('button', { name: 'Send', exact: true }).click();
+      await captions.getByText(draft, { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.clipboardJourney.sentQuestions), [{ sessionId, text: draft }]);
+      const reply = 'Yes, we offer photography and video for conferences.';
+      const facts = await page.evaluate(async (content) => {
+        const journey = window.clipboardJourney;
+        const correlationId = 'external::aaaaaaaa-0000-4000-8000-000000000010';
+        const result = await journey.tool({
+          correlationId, query: journey.sentQuestions.at(-1).text,
+          candidateResourceIds: ['public:events'], timestampUserAction: journey.typedTimestamp,
+        });
+        journey.caption({ role: 'persona', id: 'events-reply', correlationId, content });
+        return result;
+      }, reply);
+      assert.match(facts, /photography and video for conferences, launches, awards and company events/i);
+      await expect(captions.getByText(reply, { exact: true })).toBeVisible();
+      const events = clipboard.getByRole('link', { name: /Corporate Events/ });
+      await openResourceTab(page, '/events/corporate/', () => events.click());
+      await close.click();
+      await guide.getByText('Voice conversation ended.').waitFor();
+    } finally {
+      await context.close();
+    }
+  }
+  console.log('PASS Clipboard resource links open new tabs and preserve the current document and Voice session');
+}
+
 function installClipboardSubstitute() {
   const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+  let microphoneRequests = 0;
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-    value: async () => ({ getTracks: () => [track] }),
+    value: async () => {
+      microphoneRequests += 1;
+      return { getTracks: () => [track] };
+    },
   });
 
   const fetch = window.fetch.bind(window);
@@ -428,6 +565,10 @@ function installClipboardSubstitute() {
         ...call,
       }, timestampUserAction);
       window.clipboardJourney = {
+        sessionId,
+        sentQuestions: [],
+        microphoneRequests: () => microphoneRequests,
+        caption: callbacks.onCaption,
         turn: callbacks.onUserTurn,
         tool,
         ask(call) {
@@ -437,7 +578,8 @@ function installClipboardSubstitute() {
       };
     },
     getSessionId: () => sessionId,
-    sendUserMessage() {
+    sendUserMessage(text) {
+      window.clipboardJourney.sentQuestions.push({ sessionId, text });
       window.clipboardJourney.typedTimestamp = new Date(Date.now()).toISOString().slice(0, -1);
     },
     async stop() {},
@@ -950,6 +1092,8 @@ async function main() {
       await checkMobileComposerKeyboard(browser);
       return;
     }
+    await checkResourceLinks(browser);
+    if (process.argv.includes('--resource-links')) return;
     await checkHeroClipboardExpansion(browser);
     await checkHeroClipboardMotion(browser);
     await checkDockWithOpenClipboard(browser);

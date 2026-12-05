@@ -20,6 +20,8 @@ export default function AvatarClipboard({ id, cards, control, viewportRef, open,
     };
   }, [onFocusedCardRemoved]);
 
+  const newTabDescriptionId = `${id}-new-tab-description`;
+
   return (
     <div ref={viewportRef} className={placement.viewport} data-open={open}>
       {control && <div className={placement.controls}>{control}</div>}
@@ -31,10 +33,18 @@ export default function AvatarClipboard({ id, cards, control, viewportRef, open,
             aria-hidden={open ? undefined : true}
             inert={!open}
           >
+            <span id={newTabDescriptionId} hidden>Opens in a new tab</span>
             <ul className={styles.clipboardCards}>
               {cards.map((card) => (
                 <li key={card.sourceId}>
-                  <a ref={keepFocus} href={card.href} className={styles.resourceCard}>
+                  <a
+                    ref={keepFocus}
+                    href={card.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-describedby={newTabDescriptionId}
+                    className={styles.resourceCard}
+                  >
                     {card.image && (
                       <Image
                         src={card.image}

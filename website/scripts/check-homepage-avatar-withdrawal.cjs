@@ -127,11 +127,14 @@ async function main() {
     assert.match(firstAnswer, /Nopeca.*help parents/s);
     const nopecaLink = clipboard.getByRole('link', { name: /Nopeca/ });
     const originalHref = await nopecaLink.getAttribute('href');
-    const newTab = context.waitForEvent('page', { timeout: 8_000 });
-    await nopecaLink.click({ button: 'middle' });
-    const published = await newTab;
-    await published.waitForURL(`${origin}/case-studies/nopeca/`, { timeout: 8_000 });
-    await published.close();
+    const openCard = async (activate, pathname) => {
+      const [tab] = await Promise.all([context.waitForEvent('page', { timeout: 8_000 }), activate()]);
+      await tab.waitForURL(`${origin}${pathname}`, { timeout: 15_000 });
+      assert.equal(await tab.evaluate(() => window.opener), null);
+      await tab.close();
+    };
+    await openCard(() => nopecaLink.click({ button: 'middle' }), '/case-studies/nopeca/');
+    await openCard(() => nopecaLink.click({ modifiers: ['ControlOrMeta'] }), '/case-studies/nopeca/');
 
     const directlyOpened = await context.newPage();
     await directlyOpened.goto(new URL(originalHref, origin).href);
@@ -142,11 +145,11 @@ async function main() {
     await page.evaluate(() => { window.withdrawalJourney.holdPolling = true; });
     await replaceManifest(manifest, remaining);
     assert.equal(await nopecaLink.getAttribute('href'), originalHref);
-    // Open the visible anchor URL directly, as the browser's context menu can do.
-    const staleTab = await context.newPage();
-    await staleTab.goto(new URL(originalHref, origin).href);
-    assert.equal(staleTab.url(), `${origin}/#contact`);
-    await staleTab.close();
+    const homepage = await page.locator('html').elementHandle();
+    await openCard(() => nopecaLink.click(), '/#contact');
+    assert.equal(page.url(), `${origin}/`);
+    assert.equal(await page.evaluate((root) => document.documentElement === root, homepage), true);
+    assert.equal(await nopecaLink.isVisible(), true);
     await page.evaluate(() => {
       window.withdrawalJourney.holdPolling = false;
       window.withdrawalJourney.releasePolling?.();
@@ -194,14 +197,14 @@ async function main() {
     assert.match(await ask(2, nopecaQuestion), /Nopeca.*help parents/s);
     await clipboard.getByRole('link', { name: /Nopeca/ }).waitFor();
     await expectClosure(2);
-    await start.click();
+    await retry.click();
     await ready.waitFor();
     assert.match(await ask(3, nopecaQuestion), /No approved information/);
     assert.match(await ask(3, webDesignQuestion), /custom websites, e-commerce and Next\.js applications/);
     const webDesignLink = clipboard.getByRole('link', { name: /Web Design/ });
     await webDesignLink.focus();
-    await page.keyboard.press('Enter');
-    await page.waitForURL(`${origin}/services/web-design/`, { timeout: 8_000 });
+    await openCard(() => page.keyboard.press('Enter'), '/services/web-design/');
+    await ready.waitFor();
     assert.equal(providerRequests, 0);
     console.log('PASS an expired binding closes the old call and a fresh substitute call can still retrieve non-expired sources');
   } finally {
