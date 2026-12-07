@@ -106,3 +106,37 @@ export function getEventGalleryUrl(eventJobId: string, accessVersion: number) {
   const token = createEventToken(eventJobId, accessVersion);
   return `${getAppUrl()}/gallery/${token}`;
 }
+
+// Quick-brief links for enquiries. The payload is prefixed so a brief token can
+// never be accepted as an event token, and the reverse.
+const briefPrefix = 'brief:';
+
+export function createLeadBriefToken(eventLeadId: string) {
+  if (!objectIdPattern.test(eventLeadId)) throw new Error('Invalid lead id');
+  const encoded = Buffer.from(`${briefPrefix}${eventLeadId}`, 'utf8').toString('base64url');
+  return `${encoded}.${sign(encoded)}`;
+}
+
+export function verifyLeadBriefToken(token: string) {
+  const [encoded, providedSignature, ...rest] = token.split('.');
+  if (!encoded || !providedSignature || rest.length > 0) return null;
+
+  const expected = Buffer.from(sign(encoded));
+  const provided = Buffer.from(providedSignature);
+  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) return null;
+
+  let decoded: string;
+  try {
+    decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+  if (!decoded.startsWith(briefPrefix)) return null;
+  const eventLeadId = decoded.slice(briefPrefix.length);
+  if (!objectIdPattern.test(eventLeadId)) return null;
+  return { eventLeadId };
+}
+
+export function getLeadBriefUrl(eventLeadId: string) {
+  return `${getAppUrl()}/events/brief/${createLeadBriefToken(eventLeadId)}`;
+}

@@ -58,6 +58,10 @@ model EventLead {
   details   String?
   status    EventLeadStatus @default(NEW)
 
+  // Answers from the client's private quick-brief page (/events/brief/[token]).
+  brief            Json?
+  briefSubmittedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

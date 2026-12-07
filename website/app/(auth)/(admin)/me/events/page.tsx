@@ -3,6 +3,8 @@ import { ArrowRight, CalendarDays, PoundSterling, Images, Inbox, Plus, UserRound
 import { prisma } from '@/prisma/prisma';
 import { formatMoney } from '@/lib/events/catalog';
 import AdminLeadStatus from '@/app/_component/events/admin-lead-status';
+import AdminLeadBriefLink from '@/app/_component/events/admin-lead-brief-link';
+import { parseStoredBrief, summariseBrief } from '@/lib/events/brief';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,12 +89,35 @@ export default async function EventStudioPage() {
               <article key={lead.id} className="grid gap-5 border-b border-black/[0.06] p-5 last:border-0 lg:grid-cols-[1.1fr_1fr_auto] lg:items-center">
                 <div className="flex items-start gap-3"><span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#FFF0F4] text-[#C72C5B]"><UserRound className="h-4 w-4" /></span><div><p className="font-bold">{lead.name}</p><a href={`mailto:${lead.email}`} className="mt-1 block text-xs text-black/45">{lead.email}</a><a href={`tel:${lead.phone}`} className="mt-1 block text-xs text-black/45">{lead.phone}</a></div></div>
                 <div className="text-sm"><p className="font-semibold">{lead.eventType} · {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(lead.eventDate)}</p><p className="mt-1 text-xs text-black/45">{lead.location} · {lead.duration} · {lead.media}</p></div>
-                <div className="flex flex-wrap items-center gap-2"><AdminLeadStatus leadId={lead.id} status={lead.status} /><Link href={`/me/events/new?lead=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white">Create offer <ArrowRight className="h-3.5 w-3.5" /></Link></div>
+                <div className="flex flex-wrap items-center gap-2"><AdminLeadStatus leadId={lead.id} status={lead.status} /><AdminLeadBriefLink leadId={lead.id} /><Link href={`/me/events/new?lead=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white">Create offer <ArrowRight className="h-3.5 w-3.5" /></Link></div>
+                <LeadBriefSummary brief={lead.brief} submittedAt={lead.briefSubmittedAt} />
               </article>
             ))}
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+function LeadBriefSummary({ brief, submittedAt }: { brief: unknown; submittedAt: Date | null }) {
+  const parsed = submittedAt ? parseStoredBrief(brief) : null;
+  if (!parsed || !submittedAt) return null;
+  const rows = summariseBrief(parsed);
+  return (
+    <div className="rounded-2xl bg-[#FFF7F9] p-4 lg:col-span-3">
+      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#C72C5B]">
+        Brief received · {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }).format(submittedAt)}
+      </p>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm text-black/55">They skipped everything and asked us to recommend.</p>
+      ) : (
+        <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          {rows.map((row) => (
+            <div key={row.label} className="flex gap-2"><dt className="w-24 flex-none font-semibold text-black/45">{row.label}</dt><dd className="min-w-0 break-words">{row.value}</dd></div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }
